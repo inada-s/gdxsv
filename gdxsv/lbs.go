@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"fmt"
 	"gdxsv/gdxsv/proto"
@@ -818,7 +819,8 @@ func (p *LbsPeer) readLoop(ctx context.Context, cancel func()) {
 		}
 
 		if n == 0 {
-			if _, ok := p.conn.(*net.TCPConn); ok {
+			switch p.conn.(type) {
+			case *net.TCPConn, *tls.Conn:
 				logger.Info("tcp read zero")
 				return
 			}
