@@ -119,8 +119,10 @@ type SpectatorSession struct {
 	// source address (remoteAddr.String()).
 	downlinks map[string]*downlinkSubscriber
 
-	closed   bool
-	closedAt time.Time
+	closed bool
+	// liveStreams counts HTTP spectators (lbs_spectator_http.go).
+	liveStreams int
+	closedAt    time.Time
 
 	// Last time the peers pushed anything. Close() depends on a
 	// P2PMatchingReport arriving, and if every peer dies at once none does -
@@ -604,6 +606,7 @@ type SpectatorRegistry struct {
 	// carries no session_id to look up by. Kept in sync with each session's
 	// own downlinks map by HandleSubscribe and StartFanoutLoop's sweep.
 	subscriberIndex map[string]*SpectatorSession
+	liveStreams     int
 
 	cookieKey [32]byte
 	// Set before the server starts; cookies do not limit reachable clients.
@@ -888,7 +891,7 @@ func (r *SpectatorRegistry) LiveStatus(battleCode string) (live bool, spectators
 
 	s.mtx.RLock()
 	defer s.mtx.RUnlock()
-	return !s.closed && 0 < len(s.log.Inputs), len(s.downlinks)
+	return !s.closed && 0 < len(s.log.Inputs), len(s.downlinks) + s.liveStreams
 }
 
 // Close marks the session for battleCode closed, if one exists.
@@ -982,7 +985,7 @@ func (r *SpectatorRegistry) sweepLocked() {
 		// A session only closes when a peer reports the battle ended. If every
 		// peer vanishes at once nobody reports, so fall back to silence.
 		idle := !s.closed && now.Sub(s.lastPushAt) > spectatorSessionIdleTimeout
-		if len(s.downlinks) == 0 && (expired || idle) {
+		if len(s.downlinks) == 0 && s.liveStreams == 0 && (expired || idle) {
 			if idle {
 				logger.Info("spectator session dropped after going silent",
 					zap.String("battle_code", code),
