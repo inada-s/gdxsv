@@ -98,6 +98,9 @@ type BattleRecord struct {
 	Created time.Time `db:"created" json:"created,omitempty"`
 	Updated time.Time `db:"updated" json:"updated,omitempty"`
 	System  uint32    `db:"system" json:"system,omitempty"`
+
+	// P2P session id the replay upload must send; 0: the upload is not checked.
+	SessionID int32 `db:"session_id" json:"-"`
 }
 
 type BattleCountResult struct {
@@ -272,6 +275,12 @@ type DB interface {
 
 	// SetReplayURL updates battle_record to set replay_url.
 	SetReplayURL(battleCode string, url string) error
+
+	// SetBattleSessionID updates battle_record to set session_id.
+	SetBattleSessionID(battleCode string, sessionID int32) error
+
+	// GetBattleSessionID returns the session_id of a battle (sql.ErrNoRows: no such battle).
+	GetBattleSessionID(battleCode string) (int32, error)
 
 	// SetReplayURLBulk updates battle_record to set replay_url.
 	SetReplayURLBulk(battleCodes, urls, disks []string) error

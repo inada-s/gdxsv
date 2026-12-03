@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -46,7 +47,7 @@ func replayUploadRequest(t *testing.T, filename string, content []byte) *http.Re
 func TestReplayUpload(t *testing.T) {
 	store := &fakeReplayStore{objects: map[string][]byte{}}
 	recorded := map[string]string{}
-	h := &replayUploadHandler{store: store, setURL: func(code, url string) error {
+	h := &replayUploadHandler{store: store, sessionID: func(string) (int32, error) { return 0, nil }, setURL: func(code, url string) error {
 		recorded[code] = url
 		return nil
 	}}
@@ -95,6 +96,54 @@ func TestReplayUpload(t *testing.T) {
 		off.ServeHTTP(w, replayUploadRequest(t, "C1.pb", []byte("x")))
 		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("disabled code %d", w.Code)
+		}
+	}
+}
+
+func TestReplayUpload_SessionID(t *testing.T) {
+	saved := replaySessionVersion
+	t.Cleanup(func() { replaySessionVersion = saved })
+	replaySessionVersion = "v1.11.3"
+
+	battle := func(code string, sessionID int32, versions ...string) {
+		peers := playerInfoTestMatch()[:len(versions)]
+		for i, p := range peers {
+			p.Battle.BattleCode = code
+			p.Battle.SessionID = sessionID
+			p.PlatformInfo = map[string]string{"flycast": versions[i]}
+			must(t, getDB().AddBattleRecord(&BattleRecord{BattleCode: code, UserID: p.UserID, Players: len(peers), Pos: i + 1}))
+		}
+		recordReplaySessionID(peers[0].Battle, peers)
+	}
+	battle("SIDNEW", -123456, "gdxsv-1.11.3", "gdxsv-1.12.0")
+	battle("SIDOLD", 777, "gdxsv-1.11.3", "gdxsv-1.11.2")
+	battle("SIDNONE", 0, "gdxsv-1.11.3", "gdxsv-1.11.3")
+
+	h := &replayUploadHandler{
+		store:     &fakeReplayStore{objects: map[string][]byte{}},
+		setURL:    func(string, string) error { return nil },
+		sessionID: func(code string) (int32, error) { return getDB().GetBattleSessionID(code) },
+	}
+	for _, tt := range []struct {
+		code  string
+		query string
+		want  int
+	}{
+		{"SIDNEW", "", http.StatusForbidden},
+		{"SIDNEW", "?battle_code=SIDNEW&session_id=123456", http.StatusForbidden},
+		{"SIDNEW", "?battle_code=SIDNEW&session_id=x", http.StatusForbidden},
+		{"SIDNEW", "?battle_code=OTHER&session_id=-123456", http.StatusBadRequest},
+		{"SIDNEW", "?battle_code=SIDNEW&session_id=-123456", http.StatusOK},
+		{"SIDOLD", "", http.StatusOK},
+		{"SIDNONE", "?session_id=5", http.StatusOK},
+		{"NOSUCHBATTLE", "?battle_code=NOSUCHBATTLE&session_id=1", http.StatusNotFound},
+	} {
+		req := replayUploadRequest(t, tt.code+".pb", []byte("r"))
+		req.URL.RawQuery = strings.TrimPrefix(tt.query, "?")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tt.want {
+			t.Errorf("%s%s: code %d, want %d", tt.code, tt.query, w.Code, tt.want)
 		}
 	}
 }
