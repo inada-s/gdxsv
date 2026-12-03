@@ -179,6 +179,44 @@ func TestPickSpectatorUplink(t *testing.T) {
 	}
 }
 
+func TestMakeP2PMatchingMsg_SessionIDPerBattle(t *testing.T) {
+	saved := spectatorRegistry
+	spectatorRegistry = newTestSpectatorRegistry()
+	t.Cleanup(func() { spectatorRegistry = saved })
+
+	lobby := &LbsLobby{Rule: DefaultRule}
+	sessionIDs := func(peers []*LbsPeer) []int32 {
+		msgs, err := lobby.makeP2PMatchingMsg(peers[0].Battle, peers, nil)
+		must(t, err)
+		var ids []int32
+		for _, msg := range msgs {
+			matching := new(proto.P2PMatching)
+			must(t, pb.Unmarshal(msg.Body, matching))
+			ids = append(ids, matching.SessionId)
+		}
+		return ids
+	}
+
+	seen := map[int32]bool{}
+	for i := 0; i < 8; i++ {
+		peers := playerInfoTestMatch()
+		for _, p := range peers {
+			p.conn = &PipeConn{}
+		}
+		peers[0].Battle.BattleCode = "SAMECODE"
+		ids := sessionIDs(peers)
+		assertEq(t, 4, len(ids))
+		for _, id := range ids {
+			assertEq(t, ids[0], id)
+		}
+		if ids[0] == 0 || seen[ids[0]] {
+			t.Fatalf("session id %d: want non-zero and unique per battle", ids[0])
+		}
+		seen[ids[0]] = true
+		assertEq(t, ids, sessionIDs(peers))
+	}
+}
+
 func TestMakeP2PMatchingMsg_AsksOneParticipantForUplink(t *testing.T) {
 	saved := spectatorRegistry
 	spectatorRegistry = newTestSpectatorRegistry()
