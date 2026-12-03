@@ -18,11 +18,11 @@ func Test_convertGamePatch(t *testing.T) {
 	}{
 		{
 			name: "simple",
-			args: args{patch: &MPatch{Disk: GameDiskDC2, Name: "simple", Codes: "8,0,0,0\n32,0xffffffff,1,2"}},
+			args: args{patch: &MPatch{Disk: GameDiskDC2, Name: "simple", Codes: "8,0x0c000001,0,0\n32,0x8cfffffc,1,2"}},
 			want: &proto.GamePatch{GameDisk: GameDiskDC2, Name: "simple",
 				Codes: []*proto.GamePatchCode{
-					{Size: 8, Address: 0, Original: 0, Changed: 0},
-					{Size: 32, Address: 0xffffffff, Original: 1, Changed: 2},
+					{Size: 8, Address: 0x0c000001, Original: 0, Changed: 0},
+					{Size: 32, Address: 0x8cfffffc, Original: 1, Changed: 2},
 				},
 			},
 		},
@@ -30,7 +30,7 @@ func Test_convertGamePatch(t *testing.T) {
 			name: "complex",
 			args: args{patch: &MPatch{Disk: GameDiskDC2, Name: "complex", WriteOnce: true,
 				Codes: `	# comment
-				32, ffffffff, 123, 0x0c500000,
+				32, 0c500008, 123, 0x0c500000,
 				16, 0x8c500000,   0x0000, 0x911f 
 				16, 0x8c500002, 0, 0x314c
 
@@ -42,7 +42,7 @@ func Test_convertGamePatch(t *testing.T) {
 			// codes:{size:32 address:4294967295 original:123 changed:206569472} codes:{size:16 address:2354053120 changed:37151} codes:{size:16 address:2354053122 changed:12620} codes:{size:16 address:2354053124 changed:33810} codes:{size:16 address:2354053126 changed:25356},
 			want: &proto.GamePatch{GameDisk: GameDiskDC2, Name: "complex", WriteOnce: true,
 				Codes: []*proto.GamePatchCode{
-					{Size: 32, Address: 0xffffffff, Original: 123, Changed: 0x0c500000},
+					{Size: 32, Address: 0x0c500008, Original: 123, Changed: 0x0c500000},
 					{Size: 16, Address: 0x8c500000, Original: 0, Changed: 0x911f},
 					{Size: 16, Address: 0x8c500002, Original: 0, Changed: 0x314c},
 					{Size: 16, Address: 0x8c500004, Original: 0, Changed: 0x8412},
@@ -73,6 +73,53 @@ func Test_convertGamePatch(t *testing.T) {
 		{
 			name:    "invalid changed value",
 			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "bad-changed", Codes: "8,0,0,not_a_number"}},
+			wantErr: true,
+		},
+		{
+			name: "ram mirrors",
+			args: args{patch: &MPatch{Disk: GameDiskDC1, Name: "mirrors", Codes: "16,0x0d000002,0,1\n16,0x0e000002,0,1\n32,0xac000004,0,1\n8,0x0f000003,0,1"}},
+			want: &proto.GamePatch{GameDisk: GameDiskDC1, Name: "mirrors",
+				Codes: []*proto.GamePatchCode{
+					{Size: 16, Address: 0x0d000002, Changed: 1},
+					{Size: 16, Address: 0x0e000002, Changed: 1},
+					{Size: 32, Address: 0xac000004, Changed: 1},
+					{Size: 8, Address: 0x0f000003, Changed: 1},
+				},
+			},
+		},
+		{
+			name:    "unaligned 16",
+			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "x", Codes: "16,0x0c000001,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "unaligned 32",
+			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "x", Codes: "32,0x8c000002,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "not main ram",
+			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "x", Codes: "32,0xa5000000,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "low address",
+			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "x", Codes: "8,0,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "p4 region",
+			args:    args{patch: &MPatch{Disk: GameDiskDC2, Name: "x", Codes: "32,0xec000000,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "no disk",
+			args:    args{patch: &MPatch{Name: "x", Codes: "16,0x0c000000,0,0"}},
+			wantErr: true,
+		},
+		{
+			name:    "ps2 disk",
+			args:    args{patch: &MPatch{Disk: GameDiskPS2, Name: "x", Codes: "16,0x0c000000,0,0"}},
 			wantErr: true,
 		},
 		{
