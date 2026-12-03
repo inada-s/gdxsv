@@ -17,10 +17,13 @@ import (
 // a 4-byte little-endian length and a SpectatorInputPush: the header, the
 // patch chunks, then inputs and round state in order. The last record is the
 // one that carries the close fields; the server then ends the response.
-// TCP delivers in order, so nothing is acked or resent.
+// An empty record (length 0) keeps an idle stream from timing out, as
+// between the last input and the close report. TCP delivers in order, so
+// nothing is acked or resent.
 const (
 	liveStreamTick       = 50 * time.Millisecond
 	liveStreamWriteStall = 30 * time.Second
+	liveStreamKeepalive  = 5 * time.Second
 	liveStreamMaxBatch   = 64 << 10
 	liveStreamMaxFrame   = 1 << 24
 )
@@ -60,10 +63,17 @@ func (r *SpectatorRegistry) serveLiveStream(w http.ResponseWriter, req *http.Req
 
 	cursor := &downlinkSubscriber{ackedFrame: int32(fromFrame)}
 	lastProgress := time.Now()
+	lastWrite := lastProgress
 	t := time.NewTicker(liveStreamTick)
 	defer t.Stop()
 	for {
 		batch, done := s.nextLiveStreamBatch(cursor)
+		if 0 < len(batch) {
+			lastProgress = time.Now()
+		}
+		if len(batch) == 0 && liveStreamKeepalive < time.Since(lastWrite) {
+			batch = make([]byte, 4)
+		}
 		if 0 < len(batch) {
 			rc.SetWriteDeadline(time.Now().Add(liveStreamWriteStall))
 			if _, err := w.Write(batch); err != nil {
@@ -72,7 +82,7 @@ func (r *SpectatorRegistry) serveLiveStream(w http.ResponseWriter, req *http.Req
 			if err := rc.Flush(); err != nil {
 				return
 			}
-			lastProgress = time.Now()
+			lastWrite = time.Now()
 		}
 		if done || spectatorSessionIdleTimeout < time.Since(lastProgress) {
 			return
