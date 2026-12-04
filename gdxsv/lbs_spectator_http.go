@@ -75,7 +75,7 @@ func (r *SpectatorRegistry) serveLiveStream(w http.ResponseWriter, req *http.Req
 			batch = make([]byte, 4)
 		}
 		if 0 < len(batch) {
-			rc.SetWriteDeadline(time.Now().Add(liveStreamWriteStall))
+			_ = rc.SetWriteDeadline(time.Now().Add(liveStreamWriteStall))
 			if _, err := w.Write(batch); err != nil {
 				return
 			}
