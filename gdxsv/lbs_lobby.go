@@ -2,10 +2,11 @@ package main
 
 import (
 	"bytes"
+	crand "crypto/rand"
 	"database/sql"
+	"encoding/binary"
 	"fmt"
 	"gdxsv/gdxsv/proto"
-	"hash/fnv"
 	"io"
 	"math/rand"
 	"net"
@@ -717,13 +718,31 @@ func (l *LbsLobby) isTrainingLobby() bool {
 	return 4 <= l.Rule.Timer && 1000 <= l.Rule.RenpoVital && 1000 <= l.Rule.ZeonVital
 }
 
+// newP2PSessionID never returns 0: a message without session_id reads as 0.
+func newP2PSessionID() (int32, error) {
+	var buf [4]byte
+	for {
+		if _, err := crand.Read(buf[:]); err != nil {
+			return 0, err
+		}
+		if id := int32(binary.LittleEndian.Uint32(buf[:])); id != 0 {
+			return id, nil
+		}
+	}
+}
+
 func (l *LbsLobby) makeP2PMatchingMsg(b *LbsBattle, participants []*LbsPeer, patchList *proto.GamePatchList) ([]*LbsMessage, error) {
-	hash := fnv.New32()
-	hash.Write([]byte(b.BattleCode))
+	if b.SessionID == 0 {
+		id, err := newP2PSessionID()
+		if err != nil {
+			return nil, err
+		}
+		b.SessionID = id
+	}
 
 	matching := &proto.P2PMatching{
 		BattleCode:       b.BattleCode,
-		SessionId:        int32(hash.Sum32()),
+		SessionId:        b.SessionID,
 		PlayerCount:      int32(len(participants)),
 		PeerId:           0,
 		PingTestDuration: 7500,
