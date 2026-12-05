@@ -3,11 +3,13 @@ package main
 import (
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,10 +18,7 @@ import (
 	"google.golang.org/api/option"
 )
 
-// POST /lbs/replay_upload: flycast posts a battle's replay as a multipart file named
-// <battle_code>.pb after the battle (GdxUploadReplay). The file goes to the replay bucket
-// (GDXSV_REPLAY_BUCKET) as replays/<battle_code>.pb, gzip encoded, and its public URL is
-// recorded on the battle (served by /lbs/replay). 409 when that replay is already there.
+// POST /lbs/replay_upload?battle_code=<code>&session_id=<id> with the multipart file <battle_code>.pb.
 
 const (
 	replayUploadPrefix  = "replays/"
@@ -84,8 +83,32 @@ func (s *gcsReplayStore) Put(ctx context.Context, name string, r io.Reader) (str
 }
 
 type replayUploadHandler struct {
-	store  replayStorer
-	setURL func(battleCode, url string) error
+	store     replayStorer
+	setURL    func(battleCode, url string) error
+	sessionID func(battleCode string) (int32, error)
+}
+
+func (h *replayUploadHandler) checkSession(r *http.Request, battleCode string) int {
+	q := r.URL.Query()
+	if code := q.Get("battle_code"); code != "" && code != battleCode {
+		return http.StatusBadRequest
+	}
+	want, err := h.sessionID(battleCode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return http.StatusNotFound
+	}
+	if err != nil {
+		logger.Warn("replay_upload: GetBattleSessionID failure", zap.String("battle_code", battleCode), zap.Error(err))
+		return http.StatusInternalServerError
+	}
+	if want == 0 {
+		return http.StatusOK
+	}
+	got, err := strconv.ParseInt(q.Get("session_id"), 10, 32)
+	if err != nil || int32(got) != want {
+		return http.StatusForbidden
+	}
+	return http.StatusOK
 }
 
 func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +144,10 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
 	}
+	if code := h.checkSession(r, battleCode); code != http.StatusOK {
+		http.Error(w, http.StatusText(code), code)
+		return
+	}
 	file, err := fh.Open()
 	if err != nil {
 		http.Error(w, "Unable to open file", http.StatusBadRequest)
@@ -147,4 +174,21 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	logger.Info("replay uploaded", zap.String("battle_code", battleCode), zap.Int64("size", fh.Size))
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprintf(w, "File uploaded: %q (%v bytes)\n", fh.Filename, fh.Size)
+}
+
+var replaySessionVersion = "v1.11.3"
+
+// A battle with a player below replaySessionVersion stays unchecked so its replay still uploads.
+func recordReplaySessionID(b *LbsBattle, participants []*LbsPeer) {
+	if b.SessionID == 0 {
+		return
+	}
+	for _, p := range participants {
+		if isOldFlycastVersion(p.PlatformInfo["flycast"], replaySessionVersion) {
+			return
+		}
+	}
+	if err := getDB().SetBattleSessionID(b.BattleCode, b.SessionID); err != nil {
+		logger.Error("SetBattleSessionID failed", zap.String("battle_code", b.BattleCode), zap.Error(err))
+	}
 }

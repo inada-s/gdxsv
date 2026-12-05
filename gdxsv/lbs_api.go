@@ -391,6 +391,8 @@ func (lbs *Lbs) RegisterHTTPHandlers() {
 
 	http.HandleFunc("/lbs/replay_upload", (&replayUploadHandler{store: replayStore, setURL: func(code, url string) error {
 		return getDB().SetReplayURL(code, url)
+	}, sessionID: func(code string) (int32, error) {
+		return getDB().GetBattleSessionID(code)
 	}}).ServeHTTP)
 
 	http.HandleFunc("/ops/reload", func(w http.ResponseWriter, r *http.Request) {

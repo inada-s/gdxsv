@@ -928,6 +928,7 @@ func (l *LbsLobby) checkLobbyBattleStart(force bool) {
 			logger.Error("makeP2PMatchingMsg failed", zap.Error(err))
 			return
 		}
+		recordReplaySessionID(b, participants)
 	}
 
 	sharedData.ShareMcsGame(&McsGame{
@@ -1093,6 +1094,7 @@ func (l *LbsLobby) checkRoomBattleStart() {
 			logger.Error("makeP2PMatchingMsg failed", zap.Error(err))
 			return
 		}
+		recordReplaySessionID(b, participants)
 	}
 
 	sharedData.ShareMcsGame(&McsGame{
