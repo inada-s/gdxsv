@@ -7,6 +7,8 @@ import (
 	"gdxsv/gdxsv/proto"
 )
 
+const maxBattleRounds = 10
+
 // Reuse BattleLogRound.win_team without changing the protobuf schema.
 // Zero stays unknown; 1/2 are winners. -1 is an explicit draw, not a team mask.
 const roundOutcomeDraw int32 = -1
@@ -32,11 +34,11 @@ func mergeBattleRoundWin(existing string, rounds []*proto.BattleLogRound) string
 	if existing == "" {
 		values = nil
 	}
-	if len(values) > maxSpectatorRounds {
-		values = values[:maxSpectatorRounds]
+	if len(values) > maxBattleRounds {
+		values = values[:maxBattleRounds]
 	}
 	for i, round := range rounds {
-		if i >= maxSpectatorRounds {
+		if i >= maxBattleRounds {
 			break
 		}
 		if i == len(values) {

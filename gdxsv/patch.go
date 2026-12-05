@@ -8,7 +8,30 @@ import (
 	"strings"
 )
 
+const (
+	// Address bits that select a memory area, with the P0-P3 region bits masked off.
+	patchAreaMask = 0x1c000000
+	// Area 3: main RAM and its mirrors.
+	patchMainRAMArea = 0x0c000000
+	// P4: on-chip registers, not translated to an area.
+	patchP4Region = 0xe0000000
+)
+
+func validPatchAddress(size int32, addr uint32) bool {
+	if addr%uint32(size/8) != 0 {
+		return false
+	}
+	if addr&patchP4Region == patchP4Region {
+		return false
+	}
+	return addr&patchAreaMask == patchMainRAMArea
+}
+
 func convertGamePatch(patch *MPatch) (*proto.GamePatch, error) {
+	if patch.Disk != GameDiskDC1 && patch.Disk != GameDiskDC2 {
+		return nil, fmt.Errorf("invalid disk: %q", patch.Disk)
+	}
+
 	p := &proto.GamePatch{
 		WriteOnce: patch.WriteOnce,
 		Name:      patch.Name,
@@ -52,6 +75,9 @@ func convertGamePatch(patch *MPatch) (*proto.GamePatch, error) {
 				return nil, err
 			} else {
 				code.Address = uint32(v)
+				if !validPatchAddress(code.Size, code.Address) {
+					return nil, fmt.Errorf("invalid address: size %d address %08x", code.Size, code.Address)
+				}
 			}
 
 			if v, err := strconv.ParseUint(strings.TrimSpace(sp[2]), 0, 32); err != nil {

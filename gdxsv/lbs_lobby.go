@@ -5,6 +5,7 @@ import (
 	crand "crypto/rand"
 	"database/sql"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"gdxsv/gdxsv/proto"
 	"io"
@@ -833,13 +834,22 @@ func (l *LbsLobby) makeP2PMatchingMsg(b *LbsBattle, participants []*LbsPeer, pat
 		}
 	}
 
-	spectatorRegistry.Open(matching, l.GameDisk, patchList)
+	var tokenBuf [16]byte
+	if _, err := crand.Read(tokenBuf[:]); err != nil {
+		return nil, err
+	}
+	uplinkToken := hex.EncodeToString(tokenBuf[:])
+	spectatorRegistry.Open(matching.BattleCode, matching.SessionId, uplinkToken, time.Now())
 	uplink := pickSpectatorUplink(participants, conf.LobbyRegion)
 
 	var msgs []*LbsMessage
 	for i := range participants {
 		matching.PeerId = int32(i)
 		matching.SpectatorUplink = !matching.IsTrainingGame && i == uplink
+		matching.SpectatorUplinkToken = ""
+		if matching.SpectatorUplink {
+			matching.SpectatorUplinkToken = uplinkToken
+		}
 
 		bin, err := pb.Marshal(matching)
 		if err != nil {
