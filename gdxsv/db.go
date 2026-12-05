@@ -275,10 +275,9 @@ type DB interface {
 	// SetReplayURL updates battle_record to set replay_url.
 	SetReplayURL(battleCode string, url string) error
 
-	// SetBattleSessionID updates battle_record to set session_id.
 	SetBattleSessionID(battleCode string, sessionID int32) error
 
-	// GetBattleSessionID returns the session_id of a battle (sql.ErrNoRows: no such battle).
+	// GetBattleSessionID returns sql.ErrNoRows for an unknown battle.
 	GetBattleSessionID(battleCode string) (int32, error)
 
 	// SetReplayURLBulk updates battle_record to set replay_url.

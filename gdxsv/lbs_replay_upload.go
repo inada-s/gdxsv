@@ -18,8 +18,7 @@ import (
 	"google.golang.org/api/option"
 )
 
-// POST /lbs/replay_upload?battle_code=<code>&session_id=<id>: flycast uploads a battle's
-// replay as a multipart file named <battle_code>.pb.
+// POST /lbs/replay_upload?battle_code=<code>&session_id=<id> with the multipart file <battle_code>.pb.
 
 const (
 	replayUploadPrefix  = "replays/"
@@ -179,8 +178,7 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 
 var replaySessionVersion = "v1.11.3"
 
-// recordReplaySessionID keeps the battle's P2P session id for the upload check
-// when every player's flycast sends it; older clients keep uploading unchecked.
+// A battle with a player below replaySessionVersion stays unchecked so its replay still uploads.
 func recordReplaySessionID(b *LbsBattle, participants []*LbsPeer) {
 	if b.SessionID == 0 {
 		return

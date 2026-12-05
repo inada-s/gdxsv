@@ -31,7 +31,9 @@ type LbsBattle struct {
 	LobbyID    uint16
 	StartTime  time.Time
 	TestBattle bool
-	SessionID  int32
+
+	// P2P session id, random per battle (0: not assigned yet).
+	SessionID int32
 }
 
 func toIPPort(addr string) (net.IP, uint16, error) {
