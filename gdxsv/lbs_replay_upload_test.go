@@ -12,8 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"gdxsv/gdxsv/proto"
-	pb "google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 type fakeReplayStore struct {
@@ -203,11 +202,12 @@ func TestReplayUpload_SessionID(t *testing.T) {
 
 func testReplay(t *testing.T, battleCode string) []byte {
 	t.Helper()
-	b, err := pb.Marshal(&proto.BattleLogFile{BattleCode: battleCode, GameDisk: "dc2", LogFileVersion: 20210803, StartAt: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+	b := protowire.AppendTag(nil, 3, protowire.BytesType)
+	b = protowire.AppendString(b, battleCode)
+	b = protowire.AppendTag(b, 4, protowire.VarintType)
+	b = protowire.AppendVarint(b, 20210803)
+	b = protowire.AppendTag(b, 5, protowire.BytesType)
+	return protowire.AppendString(b, "dc2")
 }
 
 func TestCheckReplay(t *testing.T) {
