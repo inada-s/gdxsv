@@ -36,8 +36,6 @@ func newTestUDPServer(t *testing.T) (*McsUDPServer, *Mcs, *net.UDPAddr) {
 func newTestUDPServerWithRecvTimeout(t *testing.T, recvTimeout time.Duration) (*McsUDPServer, *Mcs, *net.UDPAddr) {
 	t.Helper()
 
-	conf.BattleLogPath = t.TempDir()
-
 	mcs := NewMcs(0)
 	s := NewUDPServer(mcs)
 	s.recvTimeout = recvTimeout
@@ -148,19 +146,18 @@ func udpWaitRoomsClosed(t *testing.T, mcs *Mcs) {
 	})
 }
 
-func udpRoomLogCount(mcs *Mcs, battleCode string) int {
+// udpRoomListen joins a fake peer to the room so the test sees what the room relays.
+func udpRoomListen(t *testing.T, mcs *Mcs, battleCode string) (*McsRoom, *fakeMcsPeer) {
+	t.Helper()
 	mcs.mtx.Lock()
 	room := mcs.rooms[battleCode]
 	mcs.mtx.Unlock()
 	if room == nil {
-		return -1
+		t.Fatal("no room for", battleCode)
 	}
-	room.logMtx.RLock()
-	defer room.logMtx.RUnlock()
-	if room.battleLog == nil {
-		return -1
-	}
-	return len(room.battleLog.BattleData)
+	listener := newFakeMcsPeer("UDPLISTENER", "udp-listener")
+	room.Join(listener, &McsUser{UserID: "UDPLISTENER"})
+	return room, listener
 }
 
 // udpShareBattle registers a one-player battle in sharedData so that a
@@ -415,6 +412,7 @@ func TestMcsUDP_JoinRelayAndFin(t *testing.T) {
 
 	// Battle data: nil / spoofed entries are dropped, own messages reach the room.
 	// (The peer is keyed by address + session_id, so every packet carries it.)
+	room, listener := udpRoomListen(t, mcs, battleCode)
 	udpSend(t, client, &proto.Packet{
 		Type:      proto.MessageType_Battle,
 		SessionId: sessionID,
@@ -425,7 +423,8 @@ func TestMcsUDP_JoinRelayAndFin(t *testing.T) {
 			{UserId: userID, Seq: 2, Body: []byte("world")},
 		},
 	})
-	waitFor(t, 5*time.Second, func() bool { return udpRoomLogCount(mcs, battleCode) == 2 })
+	waitFor(t, 5*time.Second, func() bool { return len(listener.received()) == 2 })
+	room.Leave(listener)
 
 	// Fin from the client closes the peer with the client's reason.
 	udpSend(t, client, &proto.Packet{

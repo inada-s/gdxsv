@@ -759,7 +759,7 @@ func (l *LbsLobby) makeP2PMatchingMsg(b *LbsBattle, participants []*LbsPeer, pat
 			logger.Error("failed to encode name", zap.Error(err), zap.String("name", q.Name))
 		}
 
-		matching.Users = append(matching.Users, &proto.BattleLogUser{
+		matching.Users = append(matching.Users, &proto.P2PMatchingUser{
 			UserId:       q.UserID,
 			UserName:     q.Name,
 			PilotName:    q.PilotName,

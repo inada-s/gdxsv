@@ -197,7 +197,7 @@ func TestLbs_P2PMatchingReport(t *testing.T) {
 		BattleCode:  battleCode,
 		CloseReason: "game_end",
 		PlayerCount: 2,
-		RoundData: []*pb.BattleLogRound{
+		RoundData: []*pb.P2PMatchingRound{
 			{WinTeam: 1, UsedMs: []int32{10, 20}}, // U1 used MS 10, U2 used MS 20
 			{WinTeam: 1, UsedMs: []int32{11, 21}},
 		},
