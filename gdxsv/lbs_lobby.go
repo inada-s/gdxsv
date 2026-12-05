@@ -833,7 +833,7 @@ func (l *LbsLobby) makeP2PMatchingMsg(b *LbsBattle, participants []*LbsPeer, pat
 		}
 	}
 
-	spectatorRegistry.Open(matching, l.GameDisk, patchList)
+	spectatorRegistry.Open(matching.BattleCode, matching.SessionId, time.Now())
 	uplink := pickSpectatorUplink(participants, conf.LobbyRegion)
 
 	var msgs []*LbsMessage
