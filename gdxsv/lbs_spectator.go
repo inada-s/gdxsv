@@ -117,12 +117,11 @@ type SpectatorSession struct {
 	// downlinks holds one entry per connected spectator (see
 	// SpectatorRegistry.HandleSubscribe), keyed by the subscriber's UDP
 	// source address (remoteAddr.String()).
-	downlinks map[string]*downlinkSubscriber
-
-	closed bool
-	// liveStreams counts HTTP spectators (lbs_spectator_http.go).
+	downlinks   map[string]*downlinkSubscriber
 	liveStreams int
-	closedAt    time.Time
+
+	closed   bool
+	closedAt time.Time
 
 	// Last time the peers pushed anything. Close() depends on a
 	// P2PMatchingReport arriving, and if every peer dies at once none does -

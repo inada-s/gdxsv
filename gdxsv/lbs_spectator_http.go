@@ -11,15 +11,9 @@ import (
 	"gdxsv/gdxsv/proto"
 )
 
-// GET /lbs/live_stream?battle_code=<code>[&from_frame=<n>] streams a live
-// battle to one spectator over a single HTTP response, as the session gets
-// it from the participants' uplinks. The body is a sequence of records, each
-// a 4-byte little-endian length and a SpectatorInputPush: the header, the
-// patch chunks, then inputs and round state in order. The last record is the
-// one that carries the close fields; the server then ends the response.
-// An empty record (length 0) keeps an idle stream from timing out, as
-// between the last input and the close report. TCP delivers in order, so
-// nothing is acked or resent.
+// GET /lbs/live_stream?battle_code=<code>[&from_frame=<n>]: the body is a sequence of
+// records, each a 4-byte little-endian length and a SpectatorInputPush; a zero length
+// is a keepalive. The record with the close fields is the last.
 const (
 	liveStreamTick       = 50 * time.Millisecond
 	liveStreamWriteStall = 30 * time.Second
@@ -98,8 +92,6 @@ func (r *SpectatorRegistry) serveLiveStream(w http.ResponseWriter, req *http.Req
 	}
 }
 
-// joinLiveStream counts a stream against the same limits as UDP subscribers;
-// the session is kept while it has streams. Returns 0 or an HTTP status.
 func (r *SpectatorRegistry) joinLiveStream(battleCode string) (*SpectatorSession, int) {
 	r.mtx.Lock()
 	defer r.mtx.Unlock()
@@ -127,9 +119,6 @@ func (r *SpectatorRegistry) leaveLiveStream(s *SpectatorSession) {
 	r.liveStreams--
 }
 
-// nextLiveStreamBatch encodes what cursor has not got, up to about
-// liveStreamMaxBatch bytes, and advances it. done: the close record is in
-// the batch.
 func (s *SpectatorSession) nextLiveStreamBatch(cursor *downlinkSubscriber) (batch []byte, done bool) {
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
