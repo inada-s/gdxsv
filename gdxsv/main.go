@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -56,6 +57,7 @@ var (
 	mcsdelay = flag.Duration("mcsdelay", 0, "mcs room delay for network lag emulation")
 
 	relayTestSession = flag.String("relay_test_session", "", "relay: always accept this session, as <session_id>:<hex token> (local test)")
+	liveTestBattle   = flag.String("live_test_battle", "", "lbs: accept a live upload for <battle_code>:<session_id>:<token> (local test)")
 )
 
 var (
@@ -212,6 +214,10 @@ func mainLbs() {
 	spectatorRegistry.maxSubscribers = conf.SpectatorMaxSubscribers
 	spectatorRegistry.maxSubscribersPerBattle = conf.SpectatorMaxSubscribersPerBattle
 	go spectatorRegistry.Run(nil)
+	if parts := strings.SplitN(*liveTestBattle, ":", 3); len(parts) == 3 {
+		session, _ := strconv.ParseInt(parts[1], 10, 32)
+		spectatorRegistry.Open(parts[0], int32(session), parts[2], time.Now())
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	defer stop()
