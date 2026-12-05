@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gdxsv/gdxsv/proto"
+	pb "google.golang.org/protobuf/proto"
 )
 
 type fakeReplayStore struct {
@@ -57,8 +61,8 @@ func TestReplayUpload(t *testing.T) {
 		return w
 	}
 
-	w := do(replayUploadRequest(t, "C1234.pb", []byte("replay-bytes")))
-	if w.Code != 200 || string(store.objects["replays/C1234.pb"]) != "replay-bytes" {
+	w := do(replayUploadRequest(t, "C1234.pb", testReplay(t, "C1234")))
+	if w.Code != 200 || !bytes.Equal(store.objects["replays/C1234.pb"], testReplay(t, "C1234")) {
 		t.Fatalf("code %d body %s objects %v", w.Code, w.Body.String(), store.objects)
 	}
 	if recorded["C1234"] != "https://storage.googleapis.com/gdxsv/replays/C1234.pb" {
@@ -66,7 +70,7 @@ func TestReplayUpload(t *testing.T) {
 	}
 
 	// the same replay again: 409, as the Cloud Function answered (flycast treats it as success)
-	if w := do(replayUploadRequest(t, "C1234.pb", []byte("replay-bytes"))); w.Code != http.StatusConflict {
+	if w := do(replayUploadRequest(t, "C1234.pb", testReplay(t, "C1234"))); w.Code != http.StatusConflict {
 		t.Errorf("second upload code %d", w.Code)
 	}
 
@@ -76,7 +80,7 @@ func TestReplayUpload(t *testing.T) {
 		}
 	}
 	// a path in the file name: Go keeps only its base name
-	if w := do(replayUploadRequest(t, "../a/b.pb", []byte("y"))); w.Code != 200 || string(store.objects["replays/b.pb"]) != "y" || recorded["b"] == "" {
+	if w := do(replayUploadRequest(t, "../a/b.pb", testReplay(t, "b"))); w.Code != 200 || store.objects["replays/b.pb"] == nil || recorded["b"] == "" {
 		t.Errorf("path name: code %d objects %v recorded %v", w.Code, store.objects, recorded)
 	}
 	if w := do(httptest.NewRequest("GET", "/lbs/replay_upload", nil)); w.Code != http.StatusMethodNotAllowed {
@@ -87,7 +91,7 @@ func TestReplayUpload(t *testing.T) {
 	}
 
 	store.fail = errors.New("gcs down")
-	if w := do(replayUploadRequest(t, "C5678.pb", []byte("x"))); w.Code != http.StatusInternalServerError || recorded["C5678"] != "" {
+	if w := do(replayUploadRequest(t, "C5678.pb", testReplay(t, "C5678"))); w.Code != http.StatusInternalServerError || recorded["C5678"] != "" {
 		t.Errorf("store failure code %d recorded %v", w.Code, recorded)
 	}
 
@@ -163,7 +167,7 @@ func TestReplayUpload_SessionID(t *testing.T) {
 		{"NOSUCHBATTLE", "", http.StatusForbidden},
 	} {
 		h.store = &fakeReplayStore{objects: map[string][]byte{}}
-		req := replayUploadRequest(t, tt.code+".pb", []byte("r"))
+		req := replayUploadRequest(t, tt.code+".pb", testReplay(t, tt.code))
 		req.URL.RawQuery = strings.TrimPrefix(tt.query, "?")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -180,6 +184,49 @@ func TestReplayUpload_SessionID(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("POST", "/lbs/replay_upload?"+query, strings.NewReader("not a form")))
 		if w.Code != want {
 			t.Errorf("no form, %s: code %d, want %d", query, w.Code, want)
+		}
+	}
+}
+
+func testReplay(t *testing.T, battleCode string) []byte {
+	t.Helper()
+	b, err := pb.Marshal(&proto.BattleLogFile{BattleCode: battleCode, GameDisk: "dc2", LogFileVersion: 20210803, StartAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCheckReplay(t *testing.T) {
+	valid := testReplay(t, "C1")
+	versionFirst := append([]byte{0x12, 0x06, 'v', '1', '.', '1', '.', '2'}, valid...)
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write(valid)
+	_ = zw.Close()
+	for name, tt := range map[string]struct {
+		data []byte
+		ok   bool
+	}{
+		"valid":            {valid, true},
+		"version first":    {versionFirst, true},
+		"other battle":     {testReplay(t, "C2"), false},
+		"longer code":      {testReplay(t, "C10"), false},
+		"version only":     {versionFirst[:8], false},
+		"code not first":   {append([]byte{0x28, 0x01}, valid...), false},
+		"truncated":        {valid[:len(valid)-1], false},
+		"empty":            {nil, false},
+		"gzip":             {gz.Bytes(), false},
+		"text":             {[]byte("replay-bytes"), false},
+		"two codes":        {append(append([]byte{}, valid...), valid...), true},
+		"version twice":    {append([]byte{0x12, 0x00}, versionFirst...), false},
+		"bad wire type":    {append(append([]byte{}, valid...), 0x0b), false},
+		"field 0":          {append(append([]byte{}, valid...), 0x02, 0x00), false},
+		"length over size": {append(append([]byte{}, valid...), 0x0a, 0x80, 0x80, 0x80, 0x80, 0x01), false},
+	} {
+		err := checkReplay(bytes.NewReader(tt.data), "C1")
+		if (err == nil) != tt.ok {
+			t.Errorf("%s: err %v", name, err)
 		}
 	}
 }

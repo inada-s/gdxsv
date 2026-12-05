@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -171,10 +173,19 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Unable to open file", http.StatusBadRequest)
 		return
 	}
+	defer func() { _ = file.Close() }()
+	if err := checkReplay(file, battleCode); err != nil {
+		logger.Warn("replay_upload: not a replay", zap.String("battle_code", battleCode), zap.Error(err))
+		http.Error(w, "Not a replay", http.StatusBadRequest)
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		http.Error(w, "Unable to read file", http.StatusInternalServerError)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	url, err := h.store.Put(ctx, replayUploadPrefix+fh.Filename, file)
 	cancel()
-	_ = file.Close()
 	if errors.Is(err, errReplayExists) {
 		http.Error(w, "Already uploaded", http.StatusConflict)
 		return
@@ -211,4 +222,60 @@ func battleGgpoSession(b *LbsBattle, participants []*LbsPeer) (int32, error) {
 		}
 	}
 	return b.SessionID, nil
+}
+
+var errNotReplay = errors.New("not a replay")
+
+// checkReplay fails unless r is a series of protobuf fields starting with battle_code (field 3) = battleCode,
+// the way a BattleLogFile is written; older clients write gdxsv_version_deprecated (field 2) before it.
+func checkReplay(r io.Reader, battleCode string) error {
+	pr := bufio.NewReader(r)
+	seenCode := false
+	for i := 0; ; i++ {
+		tag, err := binary.ReadUvarint(pr)
+		if err == io.EOF && seenCode {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("field %d tag: %w", i, err)
+		}
+		field, wire := tag>>3, tag&7
+		isCode := !seenCode && field == 3 && wire == 2
+		if field == 0 || !seenCode && !isCode && !(i == 0 && field == 2 && wire == 2) {
+			return errNotReplay
+		}
+		switch wire {
+		case 0:
+			_, err = binary.ReadUvarint(pr)
+		case 1:
+			_, err = pr.Discard(8)
+		case 5:
+			_, err = pr.Discard(4)
+		case 2:
+			var n uint64
+			if n, err = binary.ReadUvarint(pr); err != nil {
+				break
+			}
+			if n > replayUploadMaxSize {
+				return errNotReplay
+			}
+			if isCode {
+				if n != uint64(len(battleCode)) {
+					return errNotReplay
+				}
+				b := make([]byte, n)
+				if _, err = io.ReadFull(pr, b); err == nil && string(b) != battleCode {
+					return errNotReplay
+				}
+				seenCode = true
+				break
+			}
+			_, err = pr.Discard(int(n))
+		default:
+			return errNotReplay
+		}
+		if err != nil {
+			return fmt.Errorf("field %d: %w", field, err)
+		}
+	}
 }
