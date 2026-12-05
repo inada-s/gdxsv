@@ -17,8 +17,8 @@ func TestSpectatorsHandler_ConcurrentBattles(t *testing.T) {
 	t.Cleanup(func() { spectatorRegistry = saved })
 
 	for i, code := range []string{"battle-a", "battle-b"} {
-		r.Open(code, 1, time.Now())
-		r.startUpload(code, 1)
+		r.Open(code, 1, "t", time.Now())
+		r.startUpload(code, 1, "t")
 		for j := 0; j <= i; j++ {
 			r.pick(code)
 		}

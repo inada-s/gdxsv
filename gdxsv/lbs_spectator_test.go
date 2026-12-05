@@ -28,12 +28,12 @@ func readLiveN(t *testing.T, r io.Reader, n int) []byte {
 
 func TestLiveStream_WatcherGetsWholeUploadAsItGrows(t *testing.T) {
 	reg, url := newLiveTestServer(t)
-	reg.Open("b1", 77, time.Now())
+	reg.Open("b1", 77, "tk", time.Now())
 
 	pr, pw := io.Pipe()
 	posted := make(chan int, 1)
 	go func() {
-		resp, err := http.Post(url+"?battle_code=b1&session_id=77", "application/octet-stream", pr)
+		resp, err := http.Post(url+"?battle_code=b1&session_id=77&token=tk", "application/octet-stream", pr)
 		if err != nil {
 			posted <- 0
 			return
@@ -96,7 +96,7 @@ func TestLiveStream_WatcherGetsWholeUploadAsItGrows(t *testing.T) {
 
 func TestLiveStream_Rejects(t *testing.T) {
 	reg, url := newLiveTestServer(t)
-	reg.Open("b1", 77, time.Now())
+	reg.Open("b1", 77, "tk", time.Now())
 	status := func(method, query string) int {
 		req, _ := http.NewRequest(method, url+query, bytes.NewReader(nil))
 		resp, err := http.DefaultClient.Do(req)
@@ -109,10 +109,12 @@ func TestLiveStream_Rejects(t *testing.T) {
 	assertEq(t, http.StatusNotFound, status(http.MethodGet, "?battle_code=b1"))
 	assertEq(t, http.StatusNotFound, status(http.MethodGet, "?battle_code=none"))
 	assertEq(t, http.StatusBadRequest, status(http.MethodPost, "?battle_code=b1"))
-	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=b1&session_id=78"))
-	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=none&session_id=77"))
-	assertEq(t, http.StatusNoContent, status(http.MethodPost, "?battle_code=b1&session_id=77"))
-	assertEq(t, http.StatusConflict, status(http.MethodPost, "?battle_code=b1&session_id=77"))
+	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=b1&session_id=78&token=tk"))
+	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=b1&session_id=77"))
+	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=b1&session_id=77&token=tj"))
+	assertEq(t, http.StatusNotFound, status(http.MethodPost, "?battle_code=none&session_id=77&token=tk"))
+	assertEq(t, http.StatusNoContent, status(http.MethodPost, "?battle_code=b1&session_id=77&token=tk"))
+	assertEq(t, http.StatusConflict, status(http.MethodPost, "?battle_code=b1&session_id=77&token=tk"))
 	assertEq(t, http.StatusMethodNotAllowed, status(http.MethodPut, "?battle_code=b1"))
 }
 
@@ -120,9 +122,9 @@ func TestLiveStream_LimitsAndRetention(t *testing.T) {
 	reg := newSpectatorRegistry()
 	reg.maxSubscribersPerBattle = 1
 	now := time.Now()
-	reg.Open("b1", 1, now)
-	reg.Open("idle", 2, now)
-	b, _ := reg.startUpload("b1", 1)
+	reg.Open("b1", 1, "tk", now)
+	reg.Open("idle", 2, "tk", now)
+	b, _ := reg.startUpload("b1", 1, "tk")
 	_, st := reg.pick("b1")
 	assertEq(t, 0, st)
 	_, st = reg.pick("b1")

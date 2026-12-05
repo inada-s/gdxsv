@@ -130,6 +130,8 @@ message P2PMatching {
   // Set for the one participant, nearest lbs, that uploads the live stream
   // to lbs for spectators. The others do not.
   bool spectator_uplink = 12;
+  // Only the uplink gets it; the live upload must carry it.
+  string spectator_uplink_token = 13;
 }
 
 message PlayerAddress {

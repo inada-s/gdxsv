@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"io"
 	"net"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 )
 
 // Live spectating over the lobby HTTP API. The battle's uplink (spectator_uplink in
-// its P2PMatching) opens one POST /lbs/live_stream?battle_code=&session_id= at the
+// its P2PMatching) opens one POST /lbs/live_stream?battle_code=&session_id=&token= at the
 // battle start and streams the body until the battle ends. A spectator opens one
 // GET /lbs/live_stream?battle_code= and receives the whole upload from its first
 // byte, as it grows, until the upload ended; the lobby then closes the connection.
@@ -48,6 +49,7 @@ type SpectatorRegistry struct {
 type liveBattle struct {
 	code      string
 	session   int32
+	token     string
 	opened    time.Time
 	uploading bool
 	uploaded  bool
@@ -72,14 +74,14 @@ func newSpectatorRegistry() *SpectatorRegistry {
 	}
 }
 
-// Open starts accepting the battle's upload (session = its P2PMatching session_id). Idempotent.
-func (r *SpectatorRegistry) Open(code string, session int32, now time.Time) {
+// Open starts accepting the battle's upload, sent with its P2PMatching session_id and spectator_uplink_token. Idempotent.
+func (r *SpectatorRegistry) Open(code string, session int32, token string, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.battles[code]; ok {
 		return
 	}
-	r.battles[code] = &liveBattle{code: code, session: session, opened: now, wake: make(chan struct{})}
+	r.battles[code] = &liveBattle{code: code, session: session, token: token, opened: now, wake: make(chan struct{})}
 	logger.Info("live open", zap.String("battle_code", code))
 }
 
@@ -121,11 +123,11 @@ func (r *SpectatorRegistry) Tick(now time.Time) {
 	}
 }
 
-func (r *SpectatorRegistry) startUpload(code string, session int32) (*liveBattle, int) {
+func (r *SpectatorRegistry) startUpload(code string, session int32, token string) (*liveBattle, int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b := r.battles[code]
-	if b == nil || b.session != session {
+	if b == nil || b.session != session || b.token == "" || subtle.ConstantTimeCompare([]byte(b.token), []byte(token)) != 1 {
 		return nil, http.StatusNotFound
 	}
 	if b.uploaded {
@@ -242,7 +244,7 @@ func (reg *SpectatorRegistry) serveUpload(w http.ResponseWriter, r *http.Request
 		http.Error(w, "", http.StatusBadRequest)
 		return
 	}
-	b, status := reg.startUpload(r.URL.Query().Get("battle_code"), int32(session))
+	b, status := reg.startUpload(r.URL.Query().Get("battle_code"), int32(session), r.URL.Query().Get("token"))
 	if b == nil {
 		http.Error(w, "", status)
 		return
