@@ -51,7 +51,7 @@ func replayUploadRequest(t *testing.T, filename string, content []byte) *http.Re
 func TestReplayUpload(t *testing.T) {
 	store := &fakeReplayStore{objects: map[string][]byte{}}
 	recorded := map[string]string{}
-	h := &replayUploadHandler{store: store, records: func(string) ([]*BattleRecord, error) { return []*BattleRecord{{}}, nil }, setURL: func(code, url string) error {
+	h := &replayUploadHandler{store: store, records: func(code string) ([]*BattleRecord, error) { return []*BattleRecord{{ReplayURL: recorded[code]}}, nil }, setURL: func(code, url string) error {
 		recorded[code] = url
 		return nil
 	}}
@@ -88,6 +88,12 @@ func TestReplayUpload(t *testing.T) {
 	}
 	if w := do(httptest.NewRequest("POST", "/lbs/replay_upload", bytes.NewReader(nil))); w.Code != http.StatusBadRequest {
 		t.Errorf("no form code %d", w.Code)
+	}
+
+	// stored, but its URL not recorded (an earlier SetReplayURL failure): recorded now
+	store.objects["replays/C9.pb"] = testReplay(t, "C9")
+	if w := do(replayUploadRequest(t, "C9.pb", testReplay(t, "C9"))); w.Code != 200 || recorded["C9"] != "https://storage.googleapis.com/gdxsv/replays/C9.pb" {
+		t.Errorf("unrecorded object: code %d recorded %v", w.Code, recorded)
 	}
 
 	store.fail = errors.New("gcs down")

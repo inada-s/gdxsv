@@ -187,10 +187,20 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	url, err := h.store.Put(ctx, replayUploadPrefix+fh.Filename, file)
 	cancel()
 	if errors.Is(err, errReplayExists) {
-		http.Error(w, "Already uploaded", http.StatusConflict)
-		return
-	}
-	if err != nil {
+		// stored by an upload whose URL was not recorded (a failure, or it is racing this one): record it here
+		records, rerr := h.records(battleCode)
+		if rerr != nil {
+			logger.Warn("replay_upload: GetBattleRecordsByCode failure", zap.String("battle_code", battleCode), zap.Error(rerr))
+			http.Error(w, "Failed to find the battle", http.StatusInternalServerError)
+			return
+		}
+		for _, rec := range records {
+			if rec.ReplayURL != "" {
+				http.Error(w, "Already uploaded", http.StatusConflict)
+				return
+			}
+		}
+	} else if err != nil {
 		logger.Warn("replay_upload: store failure", zap.String("battle_code", battleCode), zap.Error(err))
 		http.Error(w, "Failed to upload file", http.StatusInternalServerError)
 		return
