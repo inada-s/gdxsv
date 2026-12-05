@@ -41,7 +41,9 @@ func TestLiveStream_WatcherGetsWholeUploadAsItGrows(t *testing.T) {
 		resp.Body.Close()
 		posted <- resp.StatusCode
 	}()
-	pw.Write([]byte("hello "))
+	if _, err := pw.Write([]byte("hello ")); err != nil {
+		t.Fatal(err)
+	}
 
 	var get *http.Response
 	for i := 0; ; i++ {
@@ -71,7 +73,9 @@ func TestLiveStream_WatcherGetsWholeUploadAsItGrows(t *testing.T) {
 	}
 	defer late.Body.Close()
 
-	pw.Write([]byte("world"))
+	if _, err := pw.Write([]byte("world")); err != nil {
+		t.Fatal(err)
+	}
 	assertEq(t, "world", string(readLiveN(t, get.Body, 5)))
 	pw.Close()
 	assertEq(t, http.StatusNoContent, <-posted)

@@ -213,7 +213,9 @@ func liveWrite(w *liveWatcher, buf []byte) bool {
 		if len(data) > liveWriteChunk {
 			data = data[:liveWriteChunk]
 		}
-		w.conn.SetWriteDeadline(time.Now().Add(liveStall))
+		if err := w.conn.SetWriteDeadline(time.Now().Add(liveStall)); err != nil {
+			return false
+		}
 		n, err := w.conn.Write(data)
 		if len(w.pre) > 0 {
 			w.pre = w.pre[n:]
@@ -253,7 +255,7 @@ func (reg *SpectatorRegistry) serveUpload(w http.ResponseWriter, r *http.Request
 	buf := make([]byte, liveReadBuf)
 	why := "eof"
 	for {
-		rc.SetReadDeadline(time.Now().Add(liveUploadIdle))
+		_ = rc.SetReadDeadline(time.Now().Add(liveUploadIdle))
 		n, err := r.Body.Read(buf)
 		if n > 0 && !reg.add(b, buf[:n]) {
 			why = "too large"
