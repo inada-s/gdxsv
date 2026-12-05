@@ -19,8 +19,7 @@ func loadLobbyTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	}, nil
 }
 
-// ServeTLS accepts lobby clients over TLS on a second port.
-// The event loop and the UDP socket belong to ListenAndServe on the plain port.
+// ServeTLS only accepts: the event loop and the UDP socket belong to ListenAndServe.
 func (lbs *Lbs) ServeTLS(listener net.Listener, conf *tls.Config) {
 	logger.Info("lbs.ServeTLS", zap.String("addr", listener.Addr().String()))
 	for {

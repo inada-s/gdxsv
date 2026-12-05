@@ -68,7 +68,7 @@ type Config struct {
 	LobbyAddr        string `env:"GDXSV_LOBBY_ADDR" envDefault:"localhost:3333"`
 	LobbyPublicAddr  string `env:"GDXSV_LOBBY_PUBLIC_ADDR" envDefault:"127.0.0.1:3333"`
 	LobbyHttpAddr    string `env:"GDXSV_LOBBY_HTTP_ADDR" envDefault:":3380"`
-	LobbyTLSAddr     string `env:"GDXSV_LOBBY_TLS_ADDR" envDefault:""` // lbs: TLS lobby port beside the plain one, off when empty
+	LobbyTLSAddr     string `env:"GDXSV_LOBBY_TLS_ADDR" envDefault:""`
 	LobbyTLSCert     string `env:"GDXSV_LOBBY_TLS_CERT" envDefault:""`
 	LobbyTLSKey      string `env:"GDXSV_LOBBY_TLS_KEY" envDefault:""`
 	BattleAddr       string `env:"GDXSV_BATTLE_ADDR" envDefault:"localhost:3334"`
