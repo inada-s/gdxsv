@@ -3,7 +3,6 @@ package main
 import (
 	"compress/gzip"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -83,32 +82,37 @@ func (s *gcsReplayStore) Put(ctx context.Context, name string, r io.Reader) (str
 }
 
 type replayUploadHandler struct {
-	store     replayStorer
-	setURL    func(battleCode, url string) error
-	sessionID func(battleCode string) (int32, error)
+	store   replayStorer
+	setURL  func(battleCode, url string) error
+	records func(battleCode string) ([]*BattleRecord, error)
 }
 
-func (h *replayUploadHandler) checkSession(r *http.Request, battleCode string) int {
-	q := r.URL.Query()
-	if code := q.Get("battle_code"); code != "" && code != battleCode {
+// 0: allowed.
+// A battle with ggpo_session 0 (a player below replaySessionVersion) is not checked.
+func (h *replayUploadHandler) uploadRefused(battleCode, session string) int {
+	if battleCode == "" || strings.ContainsAny(battleCode, "/\\.") {
 		return http.StatusBadRequest
 	}
-	want, err := h.sessionID(battleCode)
-	if errors.Is(err, sql.ErrNoRows) {
-		return http.StatusNotFound
-	}
+	records, err := h.records(battleCode)
 	if err != nil {
-		logger.Warn("replay_upload: GetBattleSessionID failure", zap.String("battle_code", battleCode), zap.Error(err))
+		logger.Warn("replay_upload: GetBattleRecordsByCode failure", zap.String("battle_code", battleCode), zap.Error(err))
 		return http.StatusInternalServerError
 	}
-	if want == 0 {
-		return http.StatusOK
-	}
-	got, err := strconv.ParseInt(q.Get("session_id"), 10, 32)
-	if err != nil || int32(got) != want {
+	if len(records) == 0 {
 		return http.StatusForbidden
 	}
-	return http.StatusOK
+	if want := records[0].GgpoSession; want != 0 {
+		id, err := strconv.ParseInt(session, 10, 64)
+		if err != nil || id != int64(want) && id != int64(uint32(want)) {
+			return http.StatusForbidden
+		}
+	}
+	for _, rec := range records {
+		if rec.ReplayURL != "" {
+			return http.StatusConflict
+		}
+	}
+	return 0
 }
 
 func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +123,14 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	if h.store == nil {
 		http.Error(w, "replay upload is disabled", http.StatusServiceUnavailable)
 		return
+	}
+	q := r.URL.Query()
+	queryCode := q.Get("battle_code")
+	if queryCode != "" {
+		if code := h.uploadRefused(queryCode, q.Get("session_id")); code != 0 {
+			http.Error(w, http.StatusText(code), code)
+			return
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, replayUploadMaxSize)
 	if err := r.ParseMultipartForm(replayUploadMemory); err != nil {
@@ -144,9 +156,15 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
 	}
-	if code := h.checkSession(r, battleCode); code != http.StatusOK {
-		http.Error(w, http.StatusText(code), code)
+	if queryCode != "" && battleCode != queryCode {
+		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
+	}
+	if queryCode == "" {
+		if code := h.uploadRefused(battleCode, q.Get("session_id")); code != 0 {
+			http.Error(w, http.StatusText(code), code)
+			return
+		}
 	}
 	file, err := fh.Open()
 	if err != nil {
@@ -178,17 +196,19 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 
 var replaySessionVersion = "v1.11.3"
 
-// A battle with a player below replaySessionVersion stays unchecked so its replay still uploads.
-func recordReplaySessionID(b *LbsBattle, participants []*LbsPeer) {
+// A battle with a player below replaySessionVersion stores 0 so its replay still uploads unchecked.
+func battleGgpoSession(b *LbsBattle, participants []*LbsPeer) (int32, error) {
 	if b.SessionID == 0 {
-		return
+		id, err := newP2PSessionID()
+		if err != nil {
+			return 0, err
+		}
+		b.SessionID = id
 	}
 	for _, p := range participants {
 		if isOldFlycastVersion(p.PlatformInfo["flycast"], replaySessionVersion) {
-			return
+			return 0, nil
 		}
 	}
-	if err := getDB().SetBattleSessionID(b.BattleCode, b.SessionID); err != nil {
-		logger.Error("SetBattleSessionID failed", zap.String("battle_code", b.BattleCode), zap.Error(err))
-	}
+	return b.SessionID, nil
 }

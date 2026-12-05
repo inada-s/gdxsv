@@ -547,6 +547,9 @@ INSERT INTO battle_record (battle_code, user_id, side) VALUES ('oldbattle', 'OLD
 		assertEq(t, "default", name)
 		must(t, db.QueryRow(`SELECT team FROM battle_record WHERE battle_code = 'oldbattle'`).Scan(&team))
 		assertEq(t, 2, team)
+		var ggpoSession int32
+		must(t, db.QueryRow(`SELECT ggpo_session FROM battle_record WHERE battle_code = 'oldbattle'`).Scan(&ggpoSession))
+		assertEq(t, int32(0), ggpoSession)
 
 		// Running again on the now-current schema is still fine.
 		must(t, db.Migrate())

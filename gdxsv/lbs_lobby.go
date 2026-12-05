@@ -887,6 +887,16 @@ func (l *LbsLobby) checkLobbyBattleStart(force bool) {
 
 	participants := l.pickLobbyBattleParticipants()
 
+	var ggpoSession int32
+	if mcsRegion == "p2p" {
+		s, err := battleGgpoSession(b, participants)
+		if err != nil {
+			logger.Error("battleGgpoSession failed", zap.Error(err))
+			return
+		}
+		ggpoSession = s
+	}
+
 	for i, q := range participants {
 		b.Add(q)
 		q.Battle = b
@@ -895,16 +905,17 @@ func (l *LbsLobby) checkLobbyBattleStart(force bool) {
 			aggregate = 0
 		}
 		err := getDB().AddBattleRecord(&BattleRecord{
-			BattleCode: b.BattleCode,
-			UserID:     q.UserID,
-			UserName:   q.Name,
-			PilotName:  q.PilotName,
-			Disk:       l.GameDisk,
-			LobbyID:    int(l.ID),
-			Team:       int(q.Team),
-			Players:    len(participants),
-			Aggregate:  aggregate,
-			Pos:        i + 1,
+			BattleCode:  b.BattleCode,
+			UserID:      q.UserID,
+			UserName:    q.Name,
+			PilotName:   q.PilotName,
+			Disk:        l.GameDisk,
+			LobbyID:     int(l.ID),
+			Team:        int(q.Team),
+			Players:     len(participants),
+			Aggregate:   aggregate,
+			Pos:         i + 1,
+			GgpoSession: ggpoSession,
 		})
 		if err != nil {
 			logger.Error("AddBattleRecord failed", zap.Error(err))
@@ -928,7 +939,6 @@ func (l *LbsLobby) checkLobbyBattleStart(force bool) {
 			logger.Error("makeP2PMatchingMsg failed", zap.Error(err))
 			return
 		}
-		recordReplaySessionID(b, participants)
 	}
 
 	sharedData.ShareMcsGame(&McsGame{
@@ -1053,6 +1063,16 @@ func (l *LbsLobby) checkRoomBattleStart() {
 		return
 	}
 
+	var ggpoSession int32
+	if mcsRegion == "p2p" {
+		s, err := battleGgpoSession(b, participants)
+		if err != nil {
+			logger.Error("battleGgpoSession failed", zap.Error(err))
+			return
+		}
+		ggpoSession = s
+	}
+
 	for i, q := range participants {
 		b.Add(q)
 		q.Battle = b
@@ -1061,16 +1081,17 @@ func (l *LbsLobby) checkRoomBattleStart() {
 			aggregate = 0
 		}
 		err := getDB().AddBattleRecord(&BattleRecord{
-			BattleCode: b.BattleCode,
-			UserID:     q.UserID,
-			UserName:   q.Name,
-			PilotName:  q.PilotName,
-			Disk:       l.GameDisk,
-			LobbyID:    int(l.ID),
-			Team:       int(q.Team),
-			Players:    len(participants),
-			Aggregate:  aggregate,
-			Pos:        i + 1,
+			BattleCode:  b.BattleCode,
+			UserID:      q.UserID,
+			UserName:    q.Name,
+			PilotName:   q.PilotName,
+			Disk:        l.GameDisk,
+			LobbyID:     int(l.ID),
+			Team:        int(q.Team),
+			Players:     len(participants),
+			Aggregate:   aggregate,
+			Pos:         i + 1,
+			GgpoSession: ggpoSession,
 		})
 		if err != nil {
 			logger.Error("AddBattleRecord failed", zap.Error(err))
@@ -1094,7 +1115,6 @@ func (l *LbsLobby) checkRoomBattleStart() {
 			logger.Error("makeP2PMatchingMsg failed", zap.Error(err))
 			return
 		}
-		recordReplaySessionID(b, participants)
 	}
 
 	sharedData.ShareMcsGame(&McsGame{

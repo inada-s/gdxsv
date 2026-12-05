@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS battle_record
     created       timestamp,
     updated       timestamp,
     system        integer default 0,
-    session_id    integer default 0,
+    ggpo_session  integer default 0,
     PRIMARY KEY (battle_code, user_id)
 );
 CREATE TABLE IF NOT EXISTS m_string
@@ -549,9 +549,9 @@ func (db SQLiteDB) AddBattleRecord(battleRecord *BattleRecord) error {
 	battleRecord.Created = now
 	_, err := db.NamedExec(`
 INSERT INTO battle_record
-	(disk, battle_code, user_id, user_name, pilot_name, lobby_id, players, aggregate, pos, team, created, updated, system, replay_url)
+	(disk, battle_code, user_id, user_name, pilot_name, lobby_id, players, aggregate, pos, team, created, updated, system, replay_url, ggpo_session)
 VALUES
-	(:disk, :battle_code, :user_id, :user_name, :pilot_name, :lobby_id, :players, :aggregate, :pos, :team, :created, :updated, :system, :replay_url)`,
+	(:disk, :battle_code, :user_id, :user_name, :pilot_name, :lobby_id, :players, :aggregate, :pos, :team, :created, :updated, :system, :replay_url, :ggpo_session)`,
 		battleRecord)
 	return err
 }
@@ -624,17 +624,6 @@ func (db SQLiteDB) GetLastBattleRecords(userID string) ([]*BattleRecord, error) 
 func (db SQLiteDB) SetReplayURL(battleCode string, url string) error {
 	_, err := db.Exec(`UPDATE battle_record SET replay_url = ? WHERE battle_code = ?`, url, battleCode)
 	return err
-}
-
-func (db SQLiteDB) SetBattleSessionID(battleCode string, sessionID int32) error {
-	_, err := db.Exec(`UPDATE battle_record SET session_id = ? WHERE battle_code = ?`, sessionID, battleCode)
-	return err
-}
-
-func (db SQLiteDB) GetBattleSessionID(battleCode string) (int32, error) {
-	var sessionID int32
-	err := db.QueryRow(`SELECT session_id FROM battle_record WHERE battle_code = ? LIMIT 1`, battleCode).Scan(&sessionID)
-	return sessionID, err
 }
 
 func (db SQLiteDB) IncrementReplayPlayCount(battleCode string) error {
