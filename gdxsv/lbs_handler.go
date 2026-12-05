@@ -1841,20 +1841,6 @@ var _ = register(lbsP2PMatchingReport, func(p *LbsPeer, m *LbsMessage) {
 			return
 		}
 
-		// Reports arrive redundantly from all 4 participants; Close is
-		// idempotent so only the first one takes effect.
-		// Fold final outcomes too: another legacy peer may reveal a timeout
-		// after the first report closed the stream, or repair a lost UDP result.
-		if session, ok := spectatorRegistry.Get(report.BattleCode, report.SessionId); ok {
-			for i, round := range report.RoundData {
-				if i >= maxSpectatorRounds {
-					break
-				}
-				session.PushRoundResult(int32(i), round)
-			}
-		}
-		spectatorRegistry.Close(report.BattleCode, report.CloseReason, report.DisconnectedPeerId)
-
 		if report.CloseReason == "game_end" {
 			p.logger.Info("P2PMatchingReport", p2pMatchingReportFields(&report)...)
 		} else {

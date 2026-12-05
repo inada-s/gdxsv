@@ -8,22 +8,19 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"gdxsv/gdxsv/proto"
 )
 
 func TestSpectatorsHandler_ConcurrentBattles(t *testing.T) {
 	saved := spectatorRegistry
-	r := newTestSpectatorRegistry()
+	r := newSpectatorRegistry()
 	spectatorRegistry = r
 	t.Cleanup(func() { spectatorRegistry = saved })
 
 	for i, code := range []string{"battle-a", "battle-b"} {
-		r.Open(&proto.P2PMatching{BattleCode: code}, "dc2", nil)
-		s, _ := r.GetAny(code)
-		s.PushInputs(0, []uint64{1})
+		r.Open(code, 1, "t", time.Now())
+		r.startUpload(code, 1, "t")
 		for j := 0; j <= i; j++ {
-			subscribeTestSpectator(s, testAddr(30000+i*10+j), 0)
+			r.pick(code)
 		}
 	}
 

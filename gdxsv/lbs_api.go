@@ -169,6 +169,7 @@ func (lbs *Lbs) RegisterHTTPHandlers() {
 	})
 
 	http.HandleFunc("/lbs/spectators", spectatorsHandler)
+	http.HandleFunc("/lbs/live_stream", liveStreamHandler)
 
 	http.HandleFunc("/lbs/replay", func(w http.ResponseWriter, r *http.Request) {
 		// Public API: find replays

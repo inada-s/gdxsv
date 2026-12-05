@@ -310,7 +310,7 @@ func TestMcsUDP_BattleOrUnexpectedTypeFromUnknownPeerGetsFin(t *testing.T) {
 		proto.MessageType_None,
 		proto.MessageType_Battle,
 		proto.MessageType_HelloLbs,
-		proto.MessageType_SpectatorInputPushType,
+		proto.MessageType(20),
 	} {
 		udpSend(t, client, &proto.Packet{Type: typ, SessionId: "whatever"})
 		fin := udpRecv(t, client, proto.MessageType_Fin, udpTestRecvWait)
