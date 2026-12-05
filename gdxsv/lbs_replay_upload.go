@@ -24,7 +24,8 @@ import (
 const (
 	replayUploadPrefix  = "replays/"
 	replayUploadMaxSize = 32 << 20
-	replayUploadMemory  = 10 << 20
+	replayUploadMemory  = 1 << 20
+	replayUploadTime    = 5 * time.Minute
 )
 
 var errReplayExists = errors.New("replay already uploaded")
@@ -134,6 +135,7 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(replayUploadTime))
 	r.Body = http.MaxBytesReader(w, r.Body, replayUploadMaxSize)
 	if err := r.ParseMultipartForm(replayUploadMemory); err != nil {
 		http.Error(w, "Unable to parse form", http.StatusBadRequest)

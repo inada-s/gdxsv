@@ -96,6 +96,13 @@ func TestReplayUpload(t *testing.T) {
 		t.Errorf("unrecorded object: code %d recorded %v", w.Code, recorded)
 	}
 
+	// over replayUploadMemory: the form keeps it in a temp file, read twice
+	big := append(testReplay(t, "C8"), 0xa2, 0x01, 0x80, 0x80, 0x80, 0x01)
+	big = append(big, make([]byte, 2<<20)...)
+	if w := do(replayUploadRequest(t, "C8.pb", big)); w.Code != 200 || !bytes.Equal(store.objects["replays/C8.pb"], big) {
+		t.Errorf("big replay: code %d, stored %d bytes", w.Code, len(store.objects["replays/C8.pb"]))
+	}
+
 	store.fail = errors.New("gcs down")
 	if w := do(replayUploadRequest(t, "C5678.pb", testReplay(t, "C5678"))); w.Code != http.StatusInternalServerError || recorded["C5678"] != "" {
 		t.Errorf("store failure code %d recorded %v", w.Code, recorded)
