@@ -1,7 +1,6 @@
 #!/bin/bash
-# Creates the lobby TLS key and a self-signed certificate. Clients check the
-# key pin printed here, not the certificate chain, so the key must outlive the
-# clients that carry its pin: keep it, and renew the certificate with the same key.
+# Creates the lobby TLS key and a self-signed certificate. The printed pin is
+# built into released clients: keep the key; renew makes a new certificate for it.
 #   gen-lobby-tls-key.sh <dir>          new key + certificate
 #   gen-lobby-tls-key.sh <dir> renew    new certificate for the existing key
 

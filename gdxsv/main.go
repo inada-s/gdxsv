@@ -232,11 +232,11 @@ func mainLbs() {
 	}
 	go lbs.ListenAndServe(stripHost(conf.LobbyAddr))
 	if conf.LobbyTLSAddr != "" {
-		tlsConf, err := loadLobbyTLSConfig(conf.LobbyTLSCert, conf.LobbyTLSKey)
-		if err != nil {
-			logger.Fatal("lobby tls", zap.Error(err))
+		if tlsConf, err := loadLobbyTLSConfig(conf.LobbyTLSCert, conf.LobbyTLSKey); err != nil {
+			logger.Error("lobby tls port not started", zap.Error(err))
+		} else {
+			go lbs.ListenAndServeTLS(stripHost(conf.LobbyTLSAddr), tlsConf)
 		}
-		go lbs.ListenAndServeTLS(stripHost(conf.LobbyTLSAddr), tlsConf)
 	}
 
 	mcs := NewMcs(*mcsdelay)

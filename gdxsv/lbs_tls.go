@@ -19,7 +19,7 @@ func loadLobbyTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	}, nil
 }
 
-// ServeTLS only accepts: the event loop and the UDP socket belong to ListenAndServe.
+// ServeTLS needs ListenAndServe running: that one owns the event loop and the UDP socket.
 func (lbs *Lbs) ServeTLS(listener net.Listener, conf *tls.Config) {
 	logger.Info("lbs.ServeTLS", zap.String("addr", listener.Addr().String()))
 	for {
