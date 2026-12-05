@@ -99,7 +99,6 @@ type BattleRecord struct {
 	Updated time.Time `db:"updated" json:"updated,omitempty"`
 	System  uint32    `db:"system" json:"system,omitempty"`
 
-	// P2P session id the replay upload must send; 0: the upload is not checked.
 	SessionID int32 `db:"session_id" json:"-"`
 }
 

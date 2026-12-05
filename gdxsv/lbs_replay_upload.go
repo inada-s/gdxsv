@@ -18,12 +18,8 @@ import (
 	"google.golang.org/api/option"
 )
 
-// POST /lbs/replay_upload: flycast posts a battle's replay as a multipart file named
-// <battle_code>.pb after the battle (GdxUploadReplay). The file goes to the replay bucket
-// (GDXSV_REPLAY_BUCKET) as replays/<battle_code>.pb, gzip encoded, and its public URL is
-// recorded on the battle (served by /lbs/replay). 409 when that replay is already there.
-// The query carries battle_code and session_id; a battle with a recorded session id takes
-// only uploads with that id (403), an unknown battle none (404).
+// POST /lbs/replay_upload?battle_code=<code>&session_id=<id>: flycast uploads a battle's
+// replay as a multipart file named <battle_code>.pb.
 
 const (
 	replayUploadPrefix  = "replays/"
@@ -88,13 +84,11 @@ func (s *gcsReplayStore) Put(ctx context.Context, name string, r io.Reader) (str
 }
 
 type replayUploadHandler struct {
-	store  replayStorer
-	setURL func(battleCode, url string) error
-	// sessionID returns the battle's recorded P2P session id (0: not recorded), sql.ErrNoRows for an unknown battle.
+	store     replayStorer
+	setURL    func(battleCode, url string) error
 	sessionID func(battleCode string) (int32, error)
 }
 
-// checkSession compares the upload's query (battle_code, session_id) with the battle.
 func (h *replayUploadHandler) checkSession(r *http.Request, battleCode string) int {
 	q := r.URL.Query()
 	if code := q.Get("battle_code"); code != "" && code != battleCode {
@@ -183,7 +177,6 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	_, _ = fmt.Fprintf(w, "File uploaded: %q (%v bytes)\n", fh.Filename, fh.Size)
 }
 
-// replaySessionVersion is the first flycast release that sends session_id with the replay upload.
 var replaySessionVersion = "v1.11.3"
 
 // recordReplaySessionID keeps the battle's P2P session id for the upload check
