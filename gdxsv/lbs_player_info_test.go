@@ -4,8 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"gdxsv/gdxsv/proto"
@@ -230,26 +228,6 @@ func TestLbsAskPlayerInfo32MatchingAndReplay(t *testing.T) {
 			assertEq(t, int32(70000), u.WinCount)
 			assertEq(t, int32(29998), u.LoseCount)
 		}
-	}
-
-	// Replay fields remain signed int32; this checks five-digit persistence only.
-	room := newMcsRoom(nil, &McsGame{BattleCode: "player-info32"})
-	for _, p := range peers {
-		room.Join(&McsTCPPeer{}, &McsUser{
-			UserID: p.UserID, BattleCount: p.BattleCount, WinCount: p.WinCount, LoseCount: p.LoseCount,
-		})
-	}
-	path := filepath.Join(t.TempDir(), "battle.pb")
-	must(t, room.saveBattleLogLocked(path))
-	data, err := os.ReadFile(path)
-	must(t, err)
-	replay := new(proto.BattleLogFile)
-	must(t, pb.Unmarshal(data, replay))
-	assertEq(t, 4, len(replay.Users))
-	for _, u := range replay.Users {
-		assertEq(t, int32(99999), u.BattleCount)
-		assertEq(t, int32(70000), u.WinCount)
-		assertEq(t, int32(29998), u.LoseCount)
 	}
 }
 

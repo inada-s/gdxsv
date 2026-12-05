@@ -9,7 +9,7 @@ import (
 
 const maxBattleRounds = 10
 
-// Reuse BattleLogRound.win_team without changing the protobuf schema.
+// Reuse P2PMatchingRound.win_team without changing the protobuf schema.
 // Zero stays unknown; 1/2 are winners. -1 is an explicit draw, not a team mask.
 const roundOutcomeDraw int32 = -1
 
@@ -29,7 +29,7 @@ func mergeRoundOutcome(current, incoming int32) int32 {
 	return current
 }
 
-func mergeBattleRoundWin(existing string, rounds []*proto.BattleLogRound) string {
+func mergeBattleRoundWin(existing string, rounds []*proto.P2PMatchingRound) string {
 	values := strings.Split(existing, ",")
 	if existing == "" {
 		values = nil
