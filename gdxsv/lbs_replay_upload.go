@@ -16,6 +16,7 @@ import (
 
 	"cloud.google.com/go/storage"
 	"go.uber.org/zap"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 )
 
@@ -66,22 +67,37 @@ func (s *gcsReplayStore) Put(ctx context.Context, name string, r io.Reader) (str
 	}
 
 	// DoesNotExist: a second upload racing this one fails instead of overwriting.
-	w := obj.If(storage.Conditions{DoesNotExist: true}).NewWriter(ctx)
+	// Cancelling wctx before Close aborts the upload: no partial object is created.
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := obj.If(storage.Conditions{DoesNotExist: true}).NewWriter(wctx)
 	w.ContentEncoding = "gzip"
 	w.CacheControl = "no-transform"
 	gw := gzip.NewWriter(w)
-	if _, err := io.Copy(gw, r); err != nil {
+	_, err := io.Copy(gw, r)
+	if err == nil {
+		err = gw.Close()
+	}
+	if err != nil {
+		cancel()
 		_ = w.Close()
+		if gcsPreconditionFailed(err) {
+			return url, errReplayExists
+		}
 		return "", fmt.Errorf("copy: %w", err)
 	}
-	if err := gw.Close(); err != nil {
-		_ = w.Close()
-		return "", fmt.Errorf("gzip close: %w", err)
-	}
 	if err := w.Close(); err != nil {
+		if gcsPreconditionFailed(err) {
+			return url, errReplayExists
+		}
 		return "", fmt.Errorf("writer close: %w", err)
 	}
 	return url, nil
+}
+
+func gcsPreconditionFailed(err error) bool {
+	var gerr *googleapi.Error
+	return errors.As(err, &gerr) && gerr.Code == http.StatusPreconditionFailed
 }
 
 type replayUploadHandler struct {
