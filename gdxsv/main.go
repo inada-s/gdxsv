@@ -68,6 +68,9 @@ type Config struct {
 	LobbyAddr        string `env:"GDXSV_LOBBY_ADDR" envDefault:"localhost:3333"`
 	LobbyPublicAddr  string `env:"GDXSV_LOBBY_PUBLIC_ADDR" envDefault:"127.0.0.1:3333"`
 	LobbyHttpAddr    string `env:"GDXSV_LOBBY_HTTP_ADDR" envDefault:":3380"`
+	LobbyTLSAddr     string `env:"GDXSV_LOBBY_TLS_ADDR" envDefault:""`
+	LobbyTLSCert     string `env:"GDXSV_LOBBY_TLS_CERT" envDefault:""`
+	LobbyTLSKey      string `env:"GDXSV_LOBBY_TLS_KEY" envDefault:""`
 	BattleAddr       string `env:"GDXSV_BATTLE_ADDR" envDefault:"localhost:3334"`
 	BattlePublicAddr string `env:"GDXSV_BATTLE_PUBLIC_ADDR" envDefault:"127.0.0.1:3334"`
 	BattleRegion     string `env:"GDXSV_BATTLE_REGION" envDefault:""`
@@ -229,6 +232,13 @@ func mainLbs() {
 		}
 	}
 	go lbs.ListenAndServe(stripHost(conf.LobbyAddr))
+	if conf.LobbyTLSAddr != "" {
+		if tlsConf, err := loadLobbyTLSConfig(conf.LobbyTLSCert, conf.LobbyTLSKey); err != nil {
+			logger.Error("lobby tls port not started", zap.Error(err))
+		} else {
+			go lbs.ListenAndServeTLS(stripHost(conf.LobbyTLSAddr), tlsConf)
+		}
+	}
 
 	mcs := NewMcs(*mcsdelay)
 	go mcs.ListenAndServe(stripHost(conf.BattleAddr))
