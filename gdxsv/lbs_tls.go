@@ -3,15 +3,24 @@ package main
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
+	"time"
 
 	"go.uber.org/zap"
 )
 
+const lobbyTLSHandshakeTimeout = 10 * time.Second
+
+// loadLobbyTLSConfig loads certFile (PEM: the server certificate, then the CA certificate whose
+// key the clients pin) and keyFile (the server key).
 func loadLobbyTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
 		return nil, err
+	}
+	if len(cert.Certificate) < 2 {
+		return nil, fmt.Errorf("%s: %d certificate(s), want the server certificate and the CA certificate", certFile, len(cert.Certificate))
 	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{cert},
@@ -32,9 +41,19 @@ func (lbs *Lbs) ServeTLS(listener net.Listener, conf *tls.Config) {
 			continue
 		}
 		logger.Info("a new tls connection open", zap.String("addr", conn.RemoteAddr().String()))
-		peer := lbs.NewPeer(tls.Server(conn, conf))
-		go peer.serve()
+		go lbs.serveTLSConn(tls.Server(conn, conf))
 	}
+}
+
+func (lbs *Lbs) serveTLSConn(conn *tls.Conn) {
+	conn.SetDeadline(time.Now().Add(lobbyTLSHandshakeTimeout))
+	if err := conn.Handshake(); err != nil {
+		logger.Info("tls handshake", zap.String("addr", conn.RemoteAddr().String()), zap.Error(err))
+		conn.Close()
+		return
+	}
+	conn.SetDeadline(time.Time{})
+	lbs.NewPeer(conn).serve()
 }
 
 func (lbs *Lbs) ListenAndServeTLS(addr string, conf *tls.Config) {
