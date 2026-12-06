@@ -98,6 +98,8 @@ type BattleRecord struct {
 	Created time.Time `db:"created" json:"created,omitempty"`
 	Updated time.Time `db:"updated" json:"updated,omitempty"`
 	System  uint32    `db:"system" json:"system,omitempty"`
+
+	GgpoSession int32 `db:"ggpo_session" json:"-"`
 }
 
 type BattleCountResult struct {

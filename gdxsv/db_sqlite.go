@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS battle_record
     created       timestamp,
     updated       timestamp,
     system        integer default 0,
+    ggpo_session  integer default 0,
     PRIMARY KEY (battle_code, user_id)
 );
 CREATE TABLE IF NOT EXISTS m_string
@@ -548,9 +549,9 @@ func (db SQLiteDB) AddBattleRecord(battleRecord *BattleRecord) error {
 	battleRecord.Created = now
 	_, err := db.NamedExec(`
 INSERT INTO battle_record
-	(disk, battle_code, user_id, user_name, pilot_name, lobby_id, players, aggregate, pos, team, created, updated, system, replay_url)
+	(disk, battle_code, user_id, user_name, pilot_name, lobby_id, players, aggregate, pos, team, created, updated, system, replay_url, ggpo_session)
 VALUES
-	(:disk, :battle_code, :user_id, :user_name, :pilot_name, :lobby_id, :players, :aggregate, :pos, :team, :created, :updated, :system, :replay_url)`,
+	(:disk, :battle_code, :user_id, :user_name, :pilot_name, :lobby_id, :players, :aggregate, :pos, :team, :created, :updated, :system, :replay_url, :ggpo_session)`,
 		battleRecord)
 	return err
 }
