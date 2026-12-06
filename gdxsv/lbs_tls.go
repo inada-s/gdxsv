@@ -46,13 +46,21 @@ func (lbs *Lbs) ServeTLS(listener net.Listener, conf *tls.Config) {
 }
 
 func (lbs *Lbs) serveTLSConn(conn *tls.Conn) {
-	conn.SetDeadline(time.Now().Add(lobbyTLSHandshakeTimeout))
+	if err := conn.SetDeadline(time.Now().Add(lobbyTLSHandshakeTimeout)); err != nil {
+		logger.Info("tls set deadline", zap.String("addr", conn.RemoteAddr().String()), zap.Error(err))
+		conn.Close()
+		return
+	}
 	if err := conn.Handshake(); err != nil {
 		logger.Info("tls handshake", zap.String("addr", conn.RemoteAddr().String()), zap.Error(err))
 		conn.Close()
 		return
 	}
-	conn.SetDeadline(time.Time{})
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		logger.Info("tls clear deadline", zap.String("addr", conn.RemoteAddr().String()), zap.Error(err))
+		conn.Close()
+		return
+	}
 	lbs.NewPeer(conn).serve()
 }
 
