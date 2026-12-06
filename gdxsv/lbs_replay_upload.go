@@ -269,7 +269,7 @@ func checkReplay(r io.Reader, battleCode string) error {
 		}
 		field, wire := tag>>3, tag&7
 		isCode := !seenCode && field == 3 && wire == 2
-		if field == 0 || !seenCode && !isCode && !(i == 0 && field == 2 && wire == 2) {
+		if field == 0 || !seenCode && !isCode && (i != 0 || field != 2 || wire != 2) {
 			return errNotReplay
 		}
 		switch wire {

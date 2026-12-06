@@ -27,11 +27,11 @@ func (f *fakeGCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !strings.HasPrefix(r.URL.Path, "/upload/"):
 		w.WriteHeader(http.StatusNotFound)
-		io.WriteString(w, `{"error":{"code":404,"message":"No such object"}}`)
+		_, _ = io.WriteString(w, `{"error":{"code":404,"message":"No such object"}}`)
 		return
 	case q.Get("upload_id") == "" && q.Get("ifGenerationMatch") != "0":
 		w.WriteHeader(http.StatusBadRequest)
-		io.WriteString(w, `{"error":{"code":400,"message":"no DoesNotExist condition"}}`)
+		_, _ = io.WriteString(w, `{"error":{"code":400,"message":"no DoesNotExist condition"}}`)
 		return
 	}
 	_, err := io.Copy(io.Discard, r.Body)
@@ -44,7 +44,7 @@ func (f *fakeGCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.uploads++
 		if f.uploadCode != http.StatusOK {
 			w.WriteHeader(f.uploadCode)
-			io.WriteString(w, `{"error":{"code":412,"message":"At least one of the pre-conditions you specified did not hold."}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":412,"message":"At least one of the pre-conditions you specified did not hold."}}`)
 			return
 		}
 		if q.Get("uploadType") == "resumable" {
@@ -59,7 +59,7 @@ func (f *fakeGCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.stored++
-	io.WriteString(w, `{"bucket":"b","name":"replays/C1.pb","generation":"1"}`)
+	_, _ = io.WriteString(w, `{"bucket":"b","name":"replays/C1.pb","generation":"1"}`)
 }
 
 func newFakeGCSStore(t *testing.T, f *fakeGCS) *gcsReplayStore {
