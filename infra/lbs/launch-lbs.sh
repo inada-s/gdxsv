@@ -11,10 +11,10 @@ readonly GDXSV_BIN=$LATEST_TAG/bin/gdxsv
 export GDXSV_LOBBY_PUBLIC_ADDR="lbs.gdxsv.net:9876"
 export GDXSV_LOBBY_ADDR=":9876"
 export GDXSV_LOBBY_HTTP_ADDR=":9880"
-if [[ -f /etc/gdxsv/lobby-tls.key ]]; then
+if [[ -f /etc/gdxsv/tls/server.key ]]; then
   export GDXSV_LOBBY_TLS_ADDR=":9886"
-  export GDXSV_LOBBY_TLS_CERT="/etc/gdxsv/lobby-tls.crt"
-  export GDXSV_LOBBY_TLS_KEY="/etc/gdxsv/lobby-tls.key"
+  export GDXSV_LOBBY_TLS_CERT="/etc/gdxsv/tls/server.crt"
+  export GDXSV_LOBBY_TLS_KEY="/etc/gdxsv/tls/server.key"
 fi
 export GDXSV_BATTLE_PUBLIC_ADDR="153.121.44.150:9877"
 export GDXSV_BATTLE_ADDR=":9877"
