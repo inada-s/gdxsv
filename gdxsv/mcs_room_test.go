@@ -2,13 +2,9 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path"
 	"sync"
 	"testing"
 	"time"
-
-	pb "google.golang.org/protobuf/proto"
 
 	"gdxsv/gdxsv/proto"
 )
@@ -76,7 +72,6 @@ func newTestMcsUser(battleCode, userID, sessionID string, pos int) *McsUser {
 // newTestMcsRoom builds a room directly (bypassing sharedData) with n joined peers.
 func newTestMcsRoom(t *testing.T, battleCode string, n int) (*Mcs, *McsRoom, []*fakeMcsPeer) {
 	t.Helper()
-	conf.BattleLogPath = t.TempDir()
 	mcs := NewMcs(0)
 	room := newMcsRoom(mcs, newTestMcsGame(battleCode))
 	mcs.rooms[battleCode] = room
@@ -107,7 +102,7 @@ func battleMsg(seq uint32, body string) *proto.BattleMessage {
 	return &proto.BattleMessage{Seq: seq, UserId: "x", Body: []byte(body)}
 }
 
-func TestMcsRoom_JoinAssignsPositionsAndLogsUsers(t *testing.T) {
+func TestMcsRoom_JoinAssignsPositions(t *testing.T) {
 	_, room, peers := newTestMcsRoom(t, "ROOMJOIN", 4)
 
 	assertEq(t, 4, room.PeerCount())
@@ -115,18 +110,6 @@ func TestMcsRoom_JoinAssignsPositionsAndLogsUsers(t *testing.T) {
 	for i, p := range peers {
 		assertEq(t, i, p.Position())
 		assertEq(t, "ROOMJOIN", p.McsRoomID())
-	}
-
-	room.logMtx.RLock()
-	users := room.battleLog.Users
-	room.logMtx.RUnlock()
-	assertEq(t, 4, len(users))
-	for i, u := range users {
-		assertEq(t, fmt.Sprintf("USER%d", i), u.UserId)
-		assertEq(t, fmt.Sprintf("name-USER%d", i), u.UserName)
-		assertEq(t, fmt.Sprintf("pilot-USER%d", i), u.PilotName)
-		assertEq(t, int32(i), u.Pos)
-		assertEq(t, int32(i/2), u.Team)
 	}
 }
 
@@ -145,12 +128,6 @@ func TestMcsRoom_SendMessageFansOutExceptSender(t *testing.T) {
 		assertEq(t, 1, len(got))
 		assertEq(t, true, got[0] == msg)
 	}
-
-	room.logMtx.RLock()
-	data := room.battleLog.BattleData
-	room.logMtx.RUnlock()
-	assertEq(t, 1, len(data))
-	assertEq(t, true, data[0] == msg)
 
 	// after peer 2 leaves, it must no longer receive anything
 	room.Leave(peers[2])
@@ -273,58 +250,7 @@ func TestMcsRoom_IsClosingAndPeerCountAfterPartialLeaves(t *testing.T) {
 	assertEq(t, false, room.IsClosing())
 }
 
-func TestMcsRoom_FinalizeWritesSortedBattleLog(t *testing.T) {
-	mcs, room, peers := newTestMcsRoom(t, "ROOMLOG", 4)
-
-	// Users are appended in join order; scramble their Pos to verify sorting.
-	room.logMtx.Lock()
-	room.battleLog.Users[0].Pos = 3
-	room.battleLog.Users[1].Pos = 1
-	room.battleLog.Users[2].Pos = 2
-	room.battleLog.Users[3].Pos = 0
-	room.logMtx.Unlock()
-
-	m1 := battleMsg(1, "a")
-	m2 := battleMsg(2, "b")
-	room.SendMessage(peers[0], m1)
-	room.SendMessage(peers[3], m2)
-
-	before := time.Now().UnixNano()
-	for _, p := range peers {
-		room.Leave(p)
-	}
-	waitRoomClosed(t, mcs)
-
-	fileName := path.Join(conf.BattleLogPath, fmt.Sprintf("disk%v-%v.pb", GameDiskDC2, "ROOMLOG"))
-	raw, err := os.ReadFile(fileName)
-	must(t, err)
-
-	var logFile proto.BattleLogFile
-	must(t, pb.Unmarshal(raw, &logFile))
-
-	assertEq(t, int32(battleLogFileVersion), logFile.GetLogFileVersion())
-	assertEq(t, GameDiskDC2, logFile.GetGameDisk())
-	assertEq(t, "ROOMLOG", logFile.GetBattleCode())
-	assertEq(t, SerializeRule(&DefaultRule), logFile.GetRuleBin())
-	assertEq(t, true, logFile.GetStartAt() <= before)
-	assertEq(t, true, before <= logFile.GetEndAt())
-
-	assertEq(t, 4, len(logFile.GetUsers()))
-	for i, u := range logFile.GetUsers() {
-		assertEq(t, int32(i), u.GetPos())
-	}
-	assertEq(t, "USER3", logFile.GetUsers()[0].GetUserId())
-	assertEq(t, "USER0", logFile.GetUsers()[3].GetUserId())
-
-	assertEq(t, 2, len(logFile.GetBattleData()))
-	assertEq(t, uint32(1), logFile.GetBattleData()[0].GetSeq())
-	assertEq(t, []byte("a"), logFile.GetBattleData()[0].GetBody())
-	assertEq(t, uint32(2), logFile.GetBattleData()[1].GetSeq())
-	assertEq(t, []byte("b"), logFile.GetBattleData()[1].GetBody())
-}
-
 func TestMcsJoin_UnknownSessionOrGame(t *testing.T) {
-	conf.BattleLogPath = t.TempDir()
 	mcs := NewMcs(0)
 
 	t.Run("unknown session", func(t *testing.T) {
@@ -347,7 +273,6 @@ func TestMcsJoin_UnknownSessionOrGame(t *testing.T) {
 }
 
 func TestMcsJoin_FullLifecycle(t *testing.T) {
-	conf.BattleLogPath = t.TempDir()
 	mcs := NewMcs(0)
 	battleCode := "MCSLIFE"
 
@@ -392,7 +317,4 @@ func TestMcsJoin_FullLifecycle(t *testing.T) {
 	g, ok = sharedData.GetBattleGameInfo(battleCode)
 	assertEq(t, true, ok)
 	assertEq(t, McsGameStateClosed, g.State)
-
-	_, err := os.Stat(path.Join(conf.BattleLogPath, fmt.Sprintf("disk%v-%v.pb", GameDiskDC2, battleCode)))
-	must(t, err)
 }

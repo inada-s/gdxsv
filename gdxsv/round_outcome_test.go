@@ -20,11 +20,11 @@ func TestRoundOutcomeReconciliation(t *testing.T) {
 	assertEq(t, int32(0), mergeRoundOutcome(0, 0))
 	assertEq(t, int32(1), mergeRoundOutcome(1, 1))
 	assertEq(t, int32(2), mergeRoundOutcome(2, 0))
-	assertEq(t, "-1,2,-1", mergeBattleRoundWin("1,2,0", []*proto.BattleLogRound{
+	assertEq(t, "-1,2,-1", mergeBattleRoundWin("1,2,0", []*proto.P2PMatchingRound{
 		{WinTeam: 2}, {WinTeam: 2}, {WinTeam: -1},
 	}))
-	assertEq(t, "-1,2,-1", mergeBattleRoundWin("-1,2,-1", []*proto.BattleLogRound{
+	assertEq(t, "-1,2,-1", mergeBattleRoundWin("-1,2,-1", []*proto.P2PMatchingRound{
 		{WinTeam: 1},
 	}))
-	assertEq(t, "0,-1", mergeBattleRoundWin("", []*proto.BattleLogRound{nil, {WinTeam: -1}}))
+	assertEq(t, "0,-1", mergeBattleRoundWin("", []*proto.P2PMatchingRound{nil, {WinTeam: -1}}))
 }

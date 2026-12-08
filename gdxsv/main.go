@@ -74,7 +74,6 @@ type Config struct {
 	BattleAddr       string `env:"GDXSV_BATTLE_ADDR" envDefault:"localhost:3334"`
 	BattlePublicAddr string `env:"GDXSV_BATTLE_PUBLIC_ADDR" envDefault:"127.0.0.1:3334"`
 	BattleRegion     string `env:"GDXSV_BATTLE_REGION" envDefault:""`
-	BattleLogPath    string `env:"GDXSV_BATTLE_LOG_PATH" envDefault:"./battlelog"`
 	RelayAddr        string `env:"GDXSV_RELAY_ADDR" envDefault:":9879"`
 	RelayPublicAddr  string `env:"GDXSV_RELAY_PUBLIC_ADDR" envDefault:"127.0.0.1:9879"`
 	RelayPublicAddr6 string `env:"GDXSV_RELAY_PUBLIC_ADDR6" envDefault:""`          // [ipv6]:port, same port
@@ -394,22 +393,6 @@ func main() {
 					battleCodes = append(battleCodes, fileNameWithoutExt)
 					urls = append(urls, url)
 					disks = append(disks, "")
-				} else if strings.Contains(fileNameWithoutExt, "-") {
-					sp := strings.SplitN(fileNameWithoutExt, "-", 2)
-					if len(sp) == 2 && len(sp[1]) == BattleCodeLength {
-						battleCodes = append(battleCodes, sp[1])
-						urls = append(urls, url)
-
-						disk := "dc2"
-						if strings.HasPrefix(sp[0], "diskdc") {
-							// diskdc1, diskdc2
-							disk = strings.TrimPrefix(sp[0], "disk")
-						} else if strings.HasPrefix(sp[0], "disk") {
-							// disk1, disk2
-							disk = "dc" + strings.TrimPrefix(sp[0], "disk")
-						}
-						disks = append(disks, disk)
-					}
 				}
 			}
 		}
