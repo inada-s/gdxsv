@@ -516,22 +516,19 @@ function finish {
 trap finish EXIT
 
 readonly VERSION=__VERSION__
+readonly RELEASES=https://github.com/inada-s/gdxsv/releases
 
 if [[ -z $VERSION || $VERSION == "latest" ]]; then
-  readonly TAG_NAME=$(curl -sL https://api.github.com/repos/inada-s/gdxsv/releases/latest | jq -r '.tag_name')
-  readonly DOWNLOAD_URL=$(curl -sL https://api.github.com/repos/inada-s/gdxsv/releases/latest | jq -r '.assets[].browser_download_url')
+  # The latest release redirects to its tag's page.
+  readonly TAG_NAME=$(basename "$(curl -fsSL -o /dev/null -w '%{url_effective}' $RELEASES/latest)")
 else
   readonly TAG_NAME=$VERSION
-  readonly DOWNLOAD_URL=$(curl -sL https://api.github.com/repos/inada-s/gdxsv/releases/tags/$TAG_NAME | jq -r '.assets[].browser_download_url')
 fi
 
 if [[ ! -d $TAG_NAME/bin ]]; then
   echo "Downloading $TAG_NAME"
   mkdir -p "$TAG_NAME"
-  pushd "$TAG_NAME"
-    wget "$DOWNLOAD_URL"
-    tar xzvf bin.tgz && rm bin.tgz
-  popd
+  curl -fsSL "$RELEASES/download/$TAG_NAME/bin.tgz" | tar xz -C "$TAG_NAME"
 fi
 
 export GDXSV_GCP_PROJECT_ID="" # automatically detected on GCE
