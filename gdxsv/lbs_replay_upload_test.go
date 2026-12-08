@@ -57,7 +57,7 @@ func TestReplayUpload(t *testing.T) {
 	h := &replayUploadHandler{store: store, records: func(code string) ([]*BattleRecord, error) { return []*BattleRecord{{ReplayURL: recorded[code]}}, nil }, setURL: func(code, url string) error {
 		recorded[code] = url
 		return nil
-	}}
+	}, patches: func() ([]*MPatch, error) { return nil, nil }}
 	do := func(req *http.Request) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -162,6 +162,7 @@ func TestReplayUpload_SessionID(t *testing.T) {
 		store:   &fakeReplayStore{objects: map[string][]byte{}},
 		setURL:  func(string, string) error { return nil },
 		records: getDB().GetBattleRecordsByCode,
+		patches: getDB().GetPatches,
 	}
 	for _, tt := range []struct {
 		code  string
@@ -241,7 +242,7 @@ func TestCheckReplay(t *testing.T) {
 		"field 0":          {append(append([]byte{}, valid...), 0x02, 0x00), false},
 		"length over size": {append(append([]byte{}, valid...), 0x0a, 0x80, 0x80, 0x80, 0x80, 0x01), false},
 	} {
-		_, err := checkReplay(bytes.NewReader(tt.data), "C1")
+		err := checkReplay(bytes.NewReader(tt.data), "C1", nil)
 		if (err == nil) != tt.ok {
 			t.Errorf("%s: err %v", name, err)
 		}
@@ -323,7 +324,7 @@ func TestReplayUpload_Patches(t *testing.T) {
 	}
 
 	garbage := protowire.AppendBytes(protowire.AppendTag(append([]byte{}, base...), 7, protowire.BytesType), []byte{0xff})
-	if _, err := checkReplay(bytes.NewReader(garbage), "C1"); err == nil {
+	if err := checkReplay(bytes.NewReader(garbage), "C1", known); err == nil {
 		t.Error("a patch that does not parse passed")
 	}
 }
