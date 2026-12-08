@@ -252,7 +252,9 @@ func mainLbs() {
 		}
 		lbs.RegisterHTTPHandlers()
 		go func() {
-			err := http.ListenAndServe(conf.LobbyHttpAddr, nil)
+			// No ReadTimeout: spectator streams stay open.
+			sv := &http.Server{Addr: conf.LobbyHttpAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+			err := sv.ListenAndServe()
 			if err != nil {
 				logger.Error("http.ListenAndServe", zap.Error(err))
 			}

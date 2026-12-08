@@ -224,6 +224,16 @@ func TestDBGetRule(t *testing.T) {
 	})
 }
 
+func TestDBGetPatches(t *testing.T) {
+	patches, err := getDB().GetPatches()
+	must(t, err)
+	found := false
+	for _, p := range patches {
+		found = found || p.Platform == "emu-x86/64" && p.Disk == "dc2" && p.Name == "dummy-patch"
+	}
+	assertEq(t, true, found)
+}
+
 func TestDBGetPatch(t *testing.T) {
 	t.Run("Found", func(t *testing.T) {
 		patch, err := getDB().GetPatch("emu-x86/64", "dc2", "dummy-patch")
@@ -547,6 +557,9 @@ INSERT INTO battle_record (battle_code, user_id, side) VALUES ('oldbattle', 'OLD
 		assertEq(t, "default", name)
 		must(t, db.QueryRow(`SELECT team FROM battle_record WHERE battle_code = 'oldbattle'`).Scan(&team))
 		assertEq(t, 2, team)
+		var ggpoSession int32
+		must(t, db.QueryRow(`SELECT ggpo_session FROM battle_record WHERE battle_code = 'oldbattle'`).Scan(&ggpoSession))
+		assertEq(t, int32(0), ggpoSession)
 
 		// Running again on the now-current schema is still fine.
 		must(t, db.Migrate())

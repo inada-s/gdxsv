@@ -98,6 +98,8 @@ type BattleRecord struct {
 	Created time.Time `db:"created" json:"created,omitempty"`
 	Updated time.Time `db:"updated" json:"updated,omitempty"`
 	System  uint32    `db:"system" json:"system,omitempty"`
+
+	GgpoSession int32 `db:"ggpo_session" json:"-"`
 }
 
 type BattleCountResult struct {
@@ -321,6 +323,9 @@ type DB interface {
 
 	// GetPatch returns game patch.
 	GetPatch(platform, disk, name string) (*MPatch, error)
+
+	// GetPatches returns all game patches.
+	GetPatches() ([]*MPatch, error)
 
 	// FindReplay returns list of FoundReplay filtered by Query.
 	FindReplay(q *FindReplayQuery) ([]*FoundReplay, error)

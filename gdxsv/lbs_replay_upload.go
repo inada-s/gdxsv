@@ -1,30 +1,36 @@
 package main
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"gdxsv/gdxsv/proto"
+
 	"cloud.google.com/go/storage"
 	"go.uber.org/zap"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	pb "google.golang.org/protobuf/proto"
 )
 
-// POST /lbs/replay_upload: flycast posts a battle's replay as a multipart file named
-// <battle_code>.pb after the battle (GdxUploadReplay). The file goes to the replay bucket
-// (GDXSV_REPLAY_BUCKET) as replays/<battle_code>.pb, gzip encoded, and its public URL is
-// recorded on the battle (served by /lbs/replay). 409 when that replay is already there.
+// POST /lbs/replay_upload?battle_code=<code>&session_id=<id> with the multipart file <battle_code>.pb.
 
 const (
 	replayUploadPrefix  = "replays/"
 	replayUploadMaxSize = 32 << 20
-	replayUploadMemory  = 10 << 20
+	replayUploadMemory  = 1 << 20
+	replayUploadTime    = 5 * time.Minute
 )
 
 var errReplayExists = errors.New("replay already uploaded")
@@ -65,27 +71,72 @@ func (s *gcsReplayStore) Put(ctx context.Context, name string, r io.Reader) (str
 	}
 
 	// DoesNotExist: a second upload racing this one fails instead of overwriting.
-	w := obj.If(storage.Conditions{DoesNotExist: true}).NewWriter(ctx)
+	// Cancelling wctx before Close aborts the upload: no partial object is created.
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := obj.If(storage.Conditions{DoesNotExist: true}).NewWriter(wctx)
 	w.ContentEncoding = "gzip"
 	w.CacheControl = "no-transform"
 	gw := gzip.NewWriter(w)
-	if _, err := io.Copy(gw, r); err != nil {
+	_, err := io.Copy(gw, r)
+	if err == nil {
+		err = gw.Close()
+	}
+	if err != nil {
+		cancel()
 		_ = w.Close()
+		if gcsPreconditionFailed(err) {
+			return url, errReplayExists
+		}
 		return "", fmt.Errorf("copy: %w", err)
 	}
-	if err := gw.Close(); err != nil {
-		_ = w.Close()
-		return "", fmt.Errorf("gzip close: %w", err)
-	}
 	if err := w.Close(); err != nil {
+		if gcsPreconditionFailed(err) {
+			return url, errReplayExists
+		}
 		return "", fmt.Errorf("writer close: %w", err)
 	}
 	return url, nil
 }
 
+func gcsPreconditionFailed(err error) bool {
+	var gerr *googleapi.Error
+	return errors.As(err, &gerr) && gerr.Code == http.StatusPreconditionFailed
+}
+
 type replayUploadHandler struct {
-	store  replayStorer
-	setURL func(battleCode, url string) error
+	store   replayStorer
+	setURL  func(battleCode, url string) error
+	records func(battleCode string) ([]*BattleRecord, error)
+	patches func() ([]*MPatch, error)
+}
+
+// 0: allowed.
+// A battle with ggpo_session 0 (a player below replaySessionVersion) is not checked.
+func (h *replayUploadHandler) uploadRefused(battleCode, session string) int {
+	if battleCode == "" || strings.ContainsAny(battleCode, "/\\.") {
+		return http.StatusBadRequest
+	}
+	records, err := h.records(battleCode)
+	if err != nil {
+		logger.Warn("replay_upload: GetBattleRecordsByCode failure", zap.String("battle_code", battleCode), zap.Error(err))
+		return http.StatusInternalServerError
+	}
+	if len(records) == 0 {
+		return http.StatusForbidden
+	}
+	if want := records[0].GgpoSession; want != 0 {
+		id, err := strconv.ParseInt(session, 10, 64)
+		if err != nil || id != int64(want) && id != int64(uint32(want)) {
+			return http.StatusForbidden
+		}
+	}
+	for _, rec := range records {
+		if rec.ReplayURL != "" {
+			return http.StatusConflict
+		}
+	}
+	return 0
 }
 
 func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +148,15 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "replay upload is disabled", http.StatusServiceUnavailable)
 		return
 	}
+	q := r.URL.Query()
+	queryCode := q.Get("battle_code")
+	if queryCode != "" {
+		if code := h.uploadRefused(queryCode, q.Get("session_id")); code != 0 {
+			http.Error(w, http.StatusText(code), code)
+			return
+		}
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(replayUploadTime))
 	r.Body = http.MaxBytesReader(w, r.Body, replayUploadMaxSize)
 	if err := r.ParseMultipartForm(replayUploadMemory); err != nil {
 		http.Error(w, "Unable to parse form", http.StatusBadRequest)
@@ -121,20 +181,55 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invalid file name", http.StatusBadRequest)
 		return
 	}
+	if queryCode != "" && battleCode != queryCode {
+		http.Error(w, "Invalid file name", http.StatusBadRequest)
+		return
+	}
+	if queryCode == "" {
+		if code := h.uploadRefused(battleCode, q.Get("session_id")); code != 0 {
+			http.Error(w, http.StatusText(code), code)
+			return
+		}
+	}
 	file, err := fh.Open()
 	if err != nil {
 		http.Error(w, "Unable to open file", http.StatusBadRequest)
 		return
 	}
+	defer func() { _ = file.Close() }()
+	patches, err := h.patches()
+	if err != nil {
+		logger.Warn("replay_upload: GetPatches failure", zap.String("battle_code", battleCode), zap.Error(err))
+		http.Error(w, "Failed to check the replay", http.StatusInternalServerError)
+		return
+	}
+	if err := checkReplay(file, battleCode, patches); err != nil {
+		logger.Warn("replay_upload: not a replay", zap.String("battle_code", battleCode), zap.Error(err))
+		http.Error(w, "Not a replay", http.StatusBadRequest)
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		http.Error(w, "Unable to read file", http.StatusInternalServerError)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	url, err := h.store.Put(ctx, replayUploadPrefix+fh.Filename, file)
 	cancel()
-	_ = file.Close()
 	if errors.Is(err, errReplayExists) {
-		http.Error(w, "Already uploaded", http.StatusConflict)
-		return
-	}
-	if err != nil {
+		// stored by an upload whose URL was not recorded (a failure, or it is racing this one): record it here
+		records, rerr := h.records(battleCode)
+		if rerr != nil {
+			logger.Warn("replay_upload: GetBattleRecordsByCode failure", zap.String("battle_code", battleCode), zap.Error(rerr))
+			http.Error(w, "Failed to find the battle", http.StatusInternalServerError)
+			return
+		}
+		for _, rec := range records {
+			if rec.ReplayURL != "" {
+				http.Error(w, "Already uploaded", http.StatusConflict)
+				return
+			}
+		}
+	} else if err != nil {
 		logger.Warn("replay_upload: store failure", zap.String("battle_code", battleCode), zap.Error(err))
 		http.Error(w, "Failed to upload file", http.StatusInternalServerError)
 		return
@@ -147,4 +242,117 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	logger.Info("replay uploaded", zap.String("battle_code", battleCode), zap.Int64("size", fh.Size))
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprintf(w, "File uploaded: %q (%v bytes)\n", fh.Filename, fh.Size)
+}
+
+var replaySessionVersion = "v1.11.3"
+
+// A battle with a player below replaySessionVersion stores 0 so its replay still uploads unchecked.
+func battleGgpoSession(b *LbsBattle, participants []*LbsPeer) (int32, error) {
+	if b.SessionID == 0 {
+		id, err := newP2PSessionID()
+		if err != nil {
+			return 0, err
+		}
+		b.SessionID = id
+	}
+	for _, p := range participants {
+		if isOldFlycastVersion(p.PlatformInfo["flycast"], replaySessionVersion) {
+			return 0, nil
+		}
+	}
+	return b.SessionID, nil
+}
+
+var errNotReplay = errors.New("not a replay")
+
+// checkReplay fails unless r is a series of protobuf fields starting with battle_code (field 3) = battleCode,
+// the way a BattleLogFile is written; older clients write gdxsv_version_deprecated (field 2) before it.
+// Each game patch (field 7) must have the disk and codes of one of patches.
+func checkReplay(r io.Reader, battleCode string, patches []*MPatch) error {
+	pr := bufio.NewReader(r)
+	seenCode := false
+	for i := 0; ; i++ {
+		tag, err := binary.ReadUvarint(pr)
+		if err == io.EOF && seenCode {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("field %d tag: %w", i, err)
+		}
+		field, wire := tag>>3, tag&7
+		isCode := !seenCode && field == 3 && wire == 2
+		if field == 0 || !seenCode && !isCode && (i != 0 || field != 2 || wire != 2) {
+			return errNotReplay
+		}
+		switch wire {
+		case 0:
+			_, err = binary.ReadUvarint(pr)
+		case 1:
+			_, err = pr.Discard(8)
+		case 5:
+			_, err = pr.Discard(4)
+		case 2:
+			var n uint64
+			if n, err = binary.ReadUvarint(pr); err != nil {
+				break
+			}
+			if n > replayUploadMaxSize {
+				return errNotReplay
+			}
+			if isCode {
+				if n != uint64(len(battleCode)) {
+					return errNotReplay
+				}
+				b := make([]byte, n)
+				if _, err = io.ReadFull(pr, b); err == nil && string(b) != battleCode {
+					return errNotReplay
+				}
+				seenCode = true
+				break
+			}
+			if field == 7 {
+				b := make([]byte, n)
+				if _, err = io.ReadFull(pr, b); err != nil {
+					break
+				}
+				patch := new(proto.GamePatch)
+				if pb.Unmarshal(b, patch) != nil {
+					return errNotReplay
+				}
+				if !knownPatch(patch, patches) {
+					return fmt.Errorf("unknown patch %q", patch.GetName())
+				}
+				break
+			}
+			_, err = pr.Discard(int(n))
+		default:
+			return errNotReplay
+		}
+		if err != nil {
+			return fmt.Errorf("field %d: %w", field, err)
+		}
+	}
+}
+
+func knownPatch(patch *proto.GamePatch, patches []*MPatch) bool {
+	for _, m := range patches {
+		k, err := convertGamePatch(m)
+		if err == nil && patch.GetGameDisk() == k.GetGameDisk() && sameCodes(patch.GetCodes(), k.GetCodes()) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameCodes(a, b []*proto.GamePatchCode) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].GetSize() != b[i].GetSize() || a[i].GetAddress() != b[i].GetAddress() ||
+			a[i].GetOriginal() != b[i].GetOriginal() || a[i].GetChanged() != b[i].GetChanged() {
+			return false
+		}
+	}
+	return true
 }
