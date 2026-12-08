@@ -14,10 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"gdxsv/gdxsv/proto"
+
 	"cloud.google.com/go/storage"
 	"go.uber.org/zap"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	pb "google.golang.org/protobuf/proto"
 )
 
 // POST /lbs/replay_upload?battle_code=<code>&session_id=<id> with the multipart file <battle_code>.pb.
@@ -104,6 +108,7 @@ type replayUploadHandler struct {
 	store   replayStorer
 	setURL  func(battleCode, url string) error
 	records func(battleCode string) ([]*BattleRecord, error)
+	patches func() ([]*MPatch, error)
 }
 
 // 0: allowed.
@@ -192,10 +197,24 @@ func (h *replayUploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = file.Close() }()
-	if err := checkReplay(file, battleCode); err != nil {
+	patches, err := checkReplay(file, battleCode)
+	if err != nil {
 		logger.Warn("replay_upload: not a replay", zap.String("battle_code", battleCode), zap.Error(err))
 		http.Error(w, "Not a replay", http.StatusBadRequest)
 		return
+	}
+	if len(patches) != 0 {
+		known, err := h.patches()
+		if err != nil {
+			logger.Warn("replay_upload: GetPatches failure", zap.String("battle_code", battleCode), zap.Error(err))
+			http.Error(w, "Failed to check the patches", http.StatusInternalServerError)
+			return
+		}
+		if p := unknownPatch(patches, known); p != nil {
+			logger.Warn("replay_upload: unknown patch", zap.String("battle_code", battleCode), zap.String("patch", p.GetName()))
+			http.Error(w, "Unknown patch", http.StatusBadRequest)
+			return
+		}
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		http.Error(w, "Unable to read file", http.StatusInternalServerError)
@@ -256,21 +275,23 @@ var errNotReplay = errors.New("not a replay")
 
 // checkReplay fails unless r is a series of protobuf fields starting with battle_code (field 3) = battleCode,
 // the way a BattleLogFile is written; older clients write gdxsv_version_deprecated (field 2) before it.
-func checkReplay(r io.Reader, battleCode string) error {
+// It returns the game patches (field 7) of the replay.
+func checkReplay(r io.Reader, battleCode string) ([]*proto.GamePatch, error) {
 	pr := bufio.NewReader(r)
 	seenCode := false
+	var patches []*proto.GamePatch
 	for i := 0; ; i++ {
 		tag, err := binary.ReadUvarint(pr)
 		if err == io.EOF && seenCode {
-			return nil
+			return patches, nil
 		}
 		if err != nil {
-			return fmt.Errorf("field %d tag: %w", i, err)
+			return nil, fmt.Errorf("field %d tag: %w", i, err)
 		}
 		field, wire := tag>>3, tag&7
 		isCode := !seenCode && field == 3 && wire == 2
 		if field == 0 || !seenCode && !isCode && (i != 0 || field != 2 || wire != 2) {
-			return errNotReplay
+			return nil, errNotReplay
 		}
 		switch wire {
 		case 0:
@@ -285,25 +306,73 @@ func checkReplay(r io.Reader, battleCode string) error {
 				break
 			}
 			if n > replayUploadMaxSize {
-				return errNotReplay
+				return nil, errNotReplay
 			}
 			if isCode {
 				if n != uint64(len(battleCode)) {
-					return errNotReplay
+					return nil, errNotReplay
 				}
 				b := make([]byte, n)
 				if _, err = io.ReadFull(pr, b); err == nil && string(b) != battleCode {
-					return errNotReplay
+					return nil, errNotReplay
 				}
 				seenCode = true
 				break
 			}
+			if field == 7 {
+				b := make([]byte, n)
+				if _, err = io.ReadFull(pr, b); err != nil {
+					break
+				}
+				patch := new(proto.GamePatch)
+				if pb.Unmarshal(b, patch) != nil {
+					return nil, errNotReplay
+				}
+				patches = append(patches, patch)
+				break
+			}
 			_, err = pr.Discard(int(n))
 		default:
-			return errNotReplay
+			return nil, errNotReplay
 		}
 		if err != nil {
-			return fmt.Errorf("field %d: %w", field, err)
+			return nil, fmt.Errorf("field %d: %w", field, err)
 		}
 	}
+}
+
+// unknownPatch returns the first patch whose disk and codes are not those of a row of known, or nil.
+func unknownPatch(patches []*proto.GamePatch, known []*MPatch) *proto.GamePatch {
+	var knownPatches []*proto.GamePatch
+	for _, m := range known {
+		if p, err := convertGamePatch(m); err == nil {
+			knownPatches = append(knownPatches, p)
+		}
+	}
+	for _, p := range patches {
+		found := false
+		for _, k := range knownPatches {
+			if p.GetGameDisk() == k.GetGameDisk() && sameCodes(p.GetCodes(), k.GetCodes()) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return p
+		}
+	}
+	return nil
+}
+
+func sameCodes(a, b []*proto.GamePatchCode) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].GetSize() != b[i].GetSize() || a[i].GetAddress() != b[i].GetAddress() ||
+			a[i].GetOriginal() != b[i].GetOriginal() || a[i].GetChanged() != b[i].GetChanged() {
+			return false
+		}
+	}
+	return true
 }

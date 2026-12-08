@@ -224,6 +224,16 @@ func TestDBGetRule(t *testing.T) {
 	})
 }
 
+func TestDBGetPatches(t *testing.T) {
+	patches, err := getDB().GetPatches()
+	must(t, err)
+	found := false
+	for _, p := range patches {
+		found = found || p.Platform == "emu-x86/64" && p.Disk == "dc2" && p.Name == "dummy-patch"
+	}
+	assertEq(t, true, found)
+}
+
 func TestDBGetPatch(t *testing.T) {
 	t.Run("Found", func(t *testing.T) {
 		patch, err := getDB().GetPatch("emu-x86/64", "dc2", "dummy-patch")

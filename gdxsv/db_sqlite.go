@@ -877,6 +877,12 @@ func (db SQLiteDB) GetPatch(platform, disk, name string) (*MPatch, error) {
 	return m, nil
 }
 
+func (db SQLiteDB) GetPatches() ([]*MPatch, error) {
+	var patches []*MPatch
+	err := db.Select(&patches, "SELECT * FROM m_patch")
+	return patches, err
+}
+
 func (db SQLiteDB) FindReplay(q *FindReplayQuery) ([]*FoundReplay, error) {
 	order := "DESC"
 	if q.Reverse {

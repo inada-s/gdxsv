@@ -12,7 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"gdxsv/gdxsv/proto"
+
 	"google.golang.org/protobuf/encoding/protowire"
+
+	pb "google.golang.org/protobuf/proto"
 )
 
 type fakeReplayStore struct {
@@ -237,9 +241,89 @@ func TestCheckReplay(t *testing.T) {
 		"field 0":          {append(append([]byte{}, valid...), 0x02, 0x00), false},
 		"length over size": {append(append([]byte{}, valid...), 0x0a, 0x80, 0x80, 0x80, 0x80, 0x01), false},
 	} {
-		err := checkReplay(bytes.NewReader(tt.data), "C1")
+		_, err := checkReplay(bytes.NewReader(tt.data), "C1")
 		if (err == nil) != tt.ok {
 			t.Errorf("%s: err %v", name, err)
 		}
+	}
+}
+
+func testReplayPatch(t *testing.T, replay []byte, patch *proto.GamePatch) []byte {
+	t.Helper()
+	b, err := pb.Marshal(patch)
+	must(t, err)
+	replay = protowire.AppendTag(append([]byte{}, replay...), 7, protowire.BytesType)
+	return protowire.AppendBytes(replay, b)
+}
+
+func TestReplayUpload_Patches(t *testing.T) {
+	known := []*MPatch{
+		{Platform: "emu-x86/64", Disk: "dc2", Name: "cost", WriteOnce: true, Codes: "8, 0c391d97, 1, 0\n16, 0c391d98, 2, 3"},
+		{Platform: "emu-x86/64", Disk: "dc1", Name: "other", Codes: "32, 0c100000, 0, 1"},
+	}
+	cost := func() *proto.GamePatch {
+		p, err := convertGamePatch(known[0])
+		must(t, err)
+		return p
+	}
+	renamed := cost()
+	renamed.Name = "renamed"
+	renamed.WriteOnce = false
+	otherDisk := cost()
+	otherDisk.GameDisk = "dc1"
+	changed := cost()
+	changed.Codes[1].Changed = 4
+	extended := cost()
+	extended.Codes = append(extended.Codes, &proto.GamePatchCode{Size: 8, Address: 0x0c000000, Changed: 1})
+	shortened := cost()
+	shortened.Codes = shortened.Codes[:1]
+
+	base := testReplay(t, "C1")
+	for name, tt := range map[string]struct {
+		patches []*proto.GamePatch
+		want    int
+	}{
+		"no patch":       {nil, http.StatusOK},
+		"known":          {[]*proto.GamePatch{cost()}, http.StatusOK},
+		"known, renamed": {[]*proto.GamePatch{renamed}, http.StatusOK},
+		"other disk":     {[]*proto.GamePatch{otherDisk}, http.StatusBadRequest},
+		"changed value":  {[]*proto.GamePatch{changed}, http.StatusBadRequest},
+		"extra code":     {[]*proto.GamePatch{extended}, http.StatusBadRequest},
+		"missing code":   {[]*proto.GamePatch{shortened}, http.StatusBadRequest},
+		"known + other":  {[]*proto.GamePatch{cost(), changed}, http.StatusBadRequest},
+	} {
+		store := &fakeReplayStore{objects: map[string][]byte{}}
+		h := &replayUploadHandler{
+			store:   store,
+			setURL:  func(string, string) error { return nil },
+			records: func(string) ([]*BattleRecord, error) { return []*BattleRecord{{}}, nil },
+			patches: func() ([]*MPatch, error) { return known, nil },
+		}
+		data := base
+		for _, p := range tt.patches {
+			data = testReplayPatch(t, data, p)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, replayUploadRequest(t, "C1.pb", data))
+		if w.Code != tt.want || (len(store.objects) == 1) != (tt.want == http.StatusOK) {
+			t.Errorf("%s: code %d, stored %d", name, w.Code, len(store.objects))
+		}
+	}
+
+	h := &replayUploadHandler{
+		store:   &fakeReplayStore{objects: map[string][]byte{}},
+		setURL:  func(string, string) error { return nil },
+		records: func(string) ([]*BattleRecord, error) { return []*BattleRecord{{}}, nil },
+		patches: func() ([]*MPatch, error) { return nil, errors.New("db down") },
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, replayUploadRequest(t, "C1.pb", testReplayPatch(t, base, cost())))
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("patch table failure: code %d", w.Code)
+	}
+
+	garbage := protowire.AppendBytes(protowire.AppendTag(append([]byte{}, base...), 7, protowire.BytesType), []byte{0xff})
+	if _, err := checkReplay(bytes.NewReader(garbage), "C1"); err == nil {
+		t.Error("a patch that does not parse passed")
 	}
 }

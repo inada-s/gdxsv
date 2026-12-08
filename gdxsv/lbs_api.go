@@ -393,6 +393,8 @@ func (lbs *Lbs) RegisterHTTPHandlers() {
 		return getDB().SetReplayURL(code, url)
 	}, records: func(code string) ([]*BattleRecord, error) {
 		return getDB().GetBattleRecordsByCode(code)
+	}, patches: func() ([]*MPatch, error) {
+		return getDB().GetPatches()
 	}}).ServeHTTP)
 
 	http.HandleFunc("/ops/reload", func(w http.ResponseWriter, r *http.Request) {

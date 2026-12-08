@@ -324,6 +324,9 @@ type DB interface {
 	// GetPatch returns game patch.
 	GetPatch(platform, disk, name string) (*MPatch, error)
 
+	// GetPatches returns all game patches.
+	GetPatches() ([]*MPatch, error)
+
 	// FindReplay returns list of FoundReplay filtered by Query.
 	FindReplay(q *FindReplayQuery) ([]*FoundReplay, error)
 
