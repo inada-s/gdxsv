@@ -373,6 +373,7 @@ func main() {
 		err := getDB().Migrate()
 		if err != nil {
 			logger.Error("Migration failed:", zap.Error(err))
+			os.Exit(1)
 		} else {
 			logger.Info("Migration done")
 		}

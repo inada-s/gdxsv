@@ -9,6 +9,8 @@ jobs:
   build:
     name: Make
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
     - name: Setup golang
       uses: actions/setup-go@v2
@@ -30,9 +32,16 @@ jobs:
     - name: Build
       run: make release
 
+    - name: Package
+      run: |
+        tar czf bin.tgz bin
+        sha256sum bin.tgz > checksums.txt
+        cat checksums.txt
+
+    # bin.tgz (bin/gdxsv) is what gdxsv-release.sh and the on-demand VMs download.
     - name: Release
-      uses: meeDamian/github-release@2.0
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        files: bin/
-        allow_override: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+        gh release upload "$GITHUB_REF_NAME" bin.tgz checksums.txt --clobber
