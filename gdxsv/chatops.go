@@ -321,14 +321,17 @@ func (d *Discord) editOriginal(ctx context.Context, in *discordInteraction, msg 
 			logger.Error("discord edit message failed", zap.Error(err))
 			return
 		}
+		// Discord's reason, for the log.
+		reason, _ := io.ReadAll(io.LimitReader(res.Body, 300))
 		res.Body.Close()
 		if res.StatusCode == http.StatusOK {
 			return
 		}
 		if res.StatusCode != http.StatusNotFound || try == discordEditTries {
-			logger.Error("discord edit message failed", zap.String("status", res.Status), zap.Int("try", try))
+			logger.Error("discord edit message failed", zap.String("status", res.Status), zap.ByteString("body", reason), zap.Int("try", try))
 			return
 		}
+		logger.Info("discord edit message: not found yet", zap.ByteString("body", reason), zap.Int("try", try))
 		select {
 		case <-ctx.Done():
 			logger.Error("discord edit message failed", zap.Error(ctx.Err()))
