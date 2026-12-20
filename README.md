@@ -63,7 +63,7 @@ This project follows the [all-contributors](https://github.com/all-contributors/
 
 
 ### Requirements to build
-- Go 1.16 or newer with CGO
+- Go 1.26 or newer with CGO
 - stringer. (Run `make install-tools` to install)
 - protoc-gen-go (Run `make install-tools` to install)
 - protoc v3.6.1 (if modify .proto files)
@@ -83,7 +83,7 @@ There are two ways to run the gdxsv binary.
 2. `mcs` serves only a match server and connects to the parent `lbs`.
 
 This allows one lobby server to manage match servers around the world.
-There is a CloudFunction script in the `mcsfunc` directory that launches mcs on GCP.
+With `GDXSV_GCE_ONDEMAND`, the lbs starts the match servers on GCP by itself.
 
 Using only the `lbs` command to act as a standalone lobby and match server. (This is especially useful during local development.)
 
@@ -170,21 +170,17 @@ Flags:
 ### `gdxsv`
 The `gdxsv` directory contains main server program.
 
-### `flycast`
-The `flycast` directory is a submodule, that is flycast fork customized for the development of this server.
+### flycast
+[inada-s/flycast](https://github.com/inada-s/flycast) is a separate repository, that is flycast fork customized for the development of this server.
 
 It contains some dirty code for gdxsv, but I would like to deliver the artifacts upstream someday....
 
 You can download the latest version of flycast built for gdxsv from the [Release page](https://github.com/inada-s/flycast/release) of this repository.
 
-### `pcsx2`
-The `pcsx2` directory is a submodule, that is pcsx2 fork customized for the development of this server.
-I don't expect to play with this for now, but PS2 version has a lot of debug symbols left and useful for analysis.
-
 ---
 
 # LICENSE
 All server-side codes are AGPL-3.0 Licensed.
-Submodules and dependent packages are subject to their respective licenses.
+Dependent packages are subject to their respective licenses.
 
 
