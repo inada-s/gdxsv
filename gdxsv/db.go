@@ -216,6 +216,23 @@ type MPatch struct {
 	Codes     string `db:"codes" json:"codes"`
 }
 
+type MBan struct {
+	Key     string    `db:"key" json:"key"`
+	Until   time.Time `db:"until" json:"until"`
+	Created time.Time `db:"created" json:"created"`
+}
+
+// Master is the master data read from the spreadsheet. A nil table is one the spreadsheet does
+// not have.
+type Master struct {
+	Strings        map[string]string
+	Bans           []*MBan
+	ServerSettings map[string]string
+	LobbySettings  []*MLobbySetting
+	Rules          []*MRule
+	Patches        []*MPatch
+}
+
 // DB is an interface of database operation.
 type DB interface {
 	// Init initializes the database.
@@ -326,6 +343,9 @@ type DB interface {
 
 	// GetPatches returns all game patches.
 	GetPatches() ([]*MPatch, error)
+
+	// ReplaceMaster replaces every m_ table that m has, in one transaction.
+	ReplaceMaster(m *Master) error
 
 	// FindReplay returns list of FoundReplay filtered by Query.
 	FindReplay(q *FindReplayQuery) ([]*FoundReplay, error)
