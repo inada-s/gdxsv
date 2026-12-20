@@ -883,6 +883,96 @@ func (db SQLiteDB) GetPatches() ([]*MPatch, error) {
 	return patches, err
 }
 
+func (db SQLiteDB) ReplaceMaster(m *Master) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	replaceKeyValues := func(table string, values map[string]string) error {
+		if values == nil {
+			return nil
+		}
+		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+			return err
+		}
+		for k, v := range values {
+			if _, err := tx.Exec(`INSERT INTO `+table+` (key, value) VALUES (?, ?)`, k, v); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := replaceKeyValues("m_string", m.Strings); err != nil {
+		return err
+	}
+	if err := replaceKeyValues("m_server_setting", m.ServerSettings); err != nil {
+		return err
+	}
+	if m.Bans != nil {
+		if _, err := tx.Exec(`DELETE FROM m_ban`); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		for _, b := range m.Bans {
+			if b.Created.IsZero() {
+				b.Created = now
+			}
+			if _, err := tx.NamedExec(`INSERT INTO m_ban (key, until, created) VALUES (:key, :until, :created)`, b); err != nil {
+				return err
+			}
+		}
+	}
+	if m.Rules != nil {
+		if _, err := tx.Exec(`DELETE FROM m_rule`); err != nil {
+			return err
+		}
+		for _, r := range m.Rules {
+			_, err := tx.NamedExec(`INSERT INTO m_rule
+				(id, difficulty, damage_level, timer, team_flag, stage_flag, ms_flag, renpo_vital, zeon_vital, ma_flag,
+				 reload_flag, boost_keep, redar_flag, lockon_flag, onematch, renpo_mask_ps2, zeon_mask_ps2, auto_rebattle,
+				 no_ranking, cpu_flag, select_look, renpo_mask_dc, zeon_mask_dc, stage_no)
+				VALUES
+				(:id, :difficulty, :damage_level, :timer, :team_flag, :stage_flag, :ms_flag, :renpo_vital, :zeon_vital, :ma_flag,
+				 :reload_flag, :boost_keep, :redar_flag, :lockon_flag, :onematch, :renpo_mask_ps2, :zeon_mask_ps2, :auto_rebattle,
+				 :no_ranking, :cpu_flag, :select_look, :renpo_mask_dc, :zeon_mask_dc, :stage_no)`, r)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if m.Patches != nil {
+		if _, err := tx.Exec(`DELETE FROM m_patch`); err != nil {
+			return err
+		}
+		for _, p := range m.Patches {
+			_, err := tx.NamedExec(`INSERT INTO m_patch (platform, disk, name, write_once, codes)
+				VALUES (:platform, :disk, :name, :write_once, :codes)`, p)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if m.LobbySettings != nil {
+		if _, err := tx.Exec(`DELETE FROM m_lobby_setting`); err != nil {
+			return err
+		}
+		for _, s := range m.LobbySettings {
+			_, err := tx.NamedExec(`INSERT INTO m_lobby_setting
+				(platform, disk, no, name, mcs_region, comment, reminder, rule_id, enable_force_start, team_shuffle,
+				 ping_limit, ping_region, patch_names, win_rate_limit, min_client_version)
+				VALUES
+				(:platform, :disk, :no, :name, :mcs_region, :comment, :reminder, :rule_id, :enable_force_start, :team_shuffle,
+				 :ping_limit, :ping_region, :patch_names, :win_rate_limit, :min_client_version)`, s)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
 func (db SQLiteDB) FindReplay(q *FindReplayQuery) ([]*FoundReplay, error) {
 	order := "DESC"
 	if q.Reverse {

@@ -103,6 +103,28 @@ Using only the `lbs` command to act as a standalone lobby and match server. (Thi
   - `roles/cloudprofiler.agent`
 - `GDXSV_GCE_ONDEMAND` : `true` lets the lbs start mcs / relay VMs on GCE in the region nearest to the players (one VM per role and region, named `gdxsv-<role>-<region>-latest`, stopped VMs are restarted, unused ones deleted after 5 days). The VMs run as `gdxsv-service@<project>.iam.gserviceaccount.com` and connect back to `GDXSV_LOBBY_PUBLIC_ADDR`.
 - `GDXSV_REPLAY_BUCKET` : The GCS bucket that `/lbs/replay_upload` writes replays to (`replays/<battle_code>.pb`, gzip). Empty disables uploads.
+- `GDXSV_DISCORD_PUBLIC_KEY` : The public key (hex) of the Discord application whose slash commands the lbs serves at `/discord/interactions` on `GDXSV_LOBBY_HTTP_ADDR`. Empty disables them. See [Discord commands](#discord-commands).
+- `GDXSV_DISCORD_COMMAND_ALLOW` : Comma separated Discord user ids and role ids that may run the commands. Nobody when empty.
+- `GDXSV_MASTER_SPREADSHEET_ID` : The id of the Google Spreadsheet that holds the master data. Required with `GDXSV_DISCORD_PUBLIC_KEY`.
+
+#### Discord commands
+The lbs answers two slash commands, to the allowed users only, in messages only the caller sees:
+- `/op master` : the link of the master data spreadsheet.
+- `/op master-up` : reads the spreadsheet and replaces the `m_` tables with it, then the lobbies reload their settings. Every table is checked first; when anything is wrong, the problems are listed and nothing is changed.
+
+In the spreadsheet, a table starts at a cell `@<table name>` (`@m_lobby_setting`, `@m_rule`, `@m_patch`, `@m_string`, `@m_ban`, `@m_server_setting`). The row below is the header, the column names of the database table; the rows below it are the data, up to the first empty row. A header that starts with `#` is a note column. A table that is not in the spreadsheet is left as it is.
+
+Setup:
+1. Share the spreadsheet (viewer) with the service account of `GDXSV_GCP_KEY_PATH`, and enable the Google Sheets API in the project.
+2. Create a Discord application, set its Interactions Endpoint URL to `https://<host>/discord/interactions` (`infra/lbs/gdxsv.caddy`) after the lbs runs with its public key, and install it to the server.
+3. Register the command once:
+```
+curl -X PUT -H "Authorization: Bot $BOT_TOKEN" -H "Content-Type: application/json" \
+  https://discord.com/api/v10/applications/$APPLICATION_ID/guilds/$GUILD_ID/commands \
+  -d '[{"name":"op","description":"gdxsv operation","default_member_permissions":"4","options":[
+        {"type":1,"name":"master","description":"Link of the master data spreadsheet"},
+        {"type":1,"name":"master-up","description":"Load the master data spreadsheet into the server"}]}]'
+```
 
 #### Commandline arguments
 ```

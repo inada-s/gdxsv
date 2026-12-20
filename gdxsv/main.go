@@ -92,6 +92,14 @@ type Config struct {
 	WebhookUrl   Secret `env:"GDXSV_WEBHOOK_URL" envDefault:""`
 
 	DBName string `env:"GDXSV_DB_NAME" envDefault:"gdxsv.db"`
+
+	// Discord slash commands (chatops.go, POST /discord/interactions on LobbyHttpAddr), off when
+	// DiscordPublicKey (the application's public key, hex) is empty. DiscordCommandAllow: the
+	// comma separated user and role ids that may run them. /op master-up reads
+	// MasterSpreadsheetID with the GCP credentials into the m_ tables.
+	DiscordPublicKey    string `env:"GDXSV_DISCORD_PUBLIC_KEY" envDefault:""`
+	DiscordCommandAllow string `env:"GDXSV_DISCORD_COMMAND_ALLOW" envDefault:""`
+	MasterSpreadsheetID string `env:"GDXSV_MASTER_SPREADSHEET_ID" envDefault:""`
 }
 
 func printHeader() {
@@ -251,6 +259,15 @@ func mainLbs() {
 			replayStore = store
 		}
 		lbs.RegisterHTTPHandlers()
+		discord, err := newDiscord(context.Background(), func() {
+			lbs.Locked(func(lbs *Lbs) { lbs.reload = true })
+		})
+		if err != nil {
+			logger.Fatal("discord commands", zap.Error(err))
+		}
+		if discord != nil {
+			http.Handle(discordInteractionPath, discord)
+		}
 		go func() {
 			// No ReadTimeout: spectator streams stay open.
 			sv := &http.Server{Addr: conf.LobbyHttpAddr, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}

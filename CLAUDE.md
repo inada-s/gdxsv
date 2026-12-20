@@ -12,7 +12,7 @@ It replaces the original online service (ended 2004) to enable online multiplaye
 - **MCS (Match Server)**: Battle relay during gameplay (TCP:3334 + UDP)
 - **Website**: React+TypeScript frontend deployed to GitHub Pages (gdxsv.net)
 - **Cloud Functions**: On-demand MCS spawning, API, replay upload (GCP)
-- **ChatOps Bot**: Discord/Slack integration (Python)
+- **ChatOps**: Discord slash commands served by the LBS (`/op master`, `/op master-up`)
 
 ### Key Directories
 ```
@@ -20,7 +20,6 @@ gdxsv/           # Main Go server (LBS + MCS)
 gdxsv/proto/     # Protocol Buffer definitions and generated code
 website/          # React frontend (TypeScript)
 infra/            # Deployment scripts, Cloud Functions, systemd services
-chatops/          # Python chat ops bot
 ```
 
 ### Key Source Files
@@ -37,6 +36,8 @@ chatops/          # Python chat ops bot
 - `gdxsv/shareddata.go` - Shared state between LBS and MCS
 - `gdxsv/rule.go` - Game rule serialization
 - `gdxsv/patch.go` - Runtime game patches
+- `gdxsv/chatops.go` - Discord interactions endpoint and Google Sheets reader
+- `gdxsv/chatops_master.go` - Master data (`m_*` tables) validation for `/op master-up`
 
 ## Build & Test Commands
 
