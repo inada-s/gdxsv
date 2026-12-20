@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -1525,4 +1526,21 @@ func TestBroadcastLobbyMatchEntryUserCount_NilLobby(t *testing.T) {
 		}()
 		lbs.BroadcastLobbyMatchEntryUserCount(nil)
 	}()
+}
+
+func TestLbsPeer_WriteErrorClosesPeer(t *testing.T) {
+	network := NewPipeNetwork()
+	must(t, network.Client.Reader.Close())
+	p := (&Lbs{}).NewPeer(network.Server)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.writeLoop(ctx, cancel)
+	p.SendMessage(NewServerNotice(lbsLineCheck))
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("a failed write left the peer open")
+	}
 }
