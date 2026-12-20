@@ -241,6 +241,9 @@ func TestCheckReplay(t *testing.T) {
 		"bad wire type":    {append(append([]byte{}, valid...), 0x0b), false},
 		"field 0":          {append(append([]byte{}, valid...), 0x02, 0x00), false},
 		"length over size": {append(append([]byte{}, valid...), 0x0a, 0x80, 0x80, 0x80, 0x80, 0x01), false},
+		"other code later": {append(append([]byte{}, valid...), testReplay(t, "C2")...), false},
+		// flycast reads this tag as 0x3a, field 7 (patches).
+		"tag over 32 bits": {append(append([]byte{}, valid...), 0xba, 0x80, 0x80, 0x80, 0x10, 0x00), false},
 	} {
 		err := checkReplay(bytes.NewReader(tt.data), "C1", nil)
 		if (err == nil) != tt.ok {
