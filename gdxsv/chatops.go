@@ -143,7 +143,11 @@ const (
 	discordSignatureMaxAge = 5 * time.Minute
 	discordDefaultAPIURL   = "https://discord.com/api/v10"
 	discordInteractionPath = "/discord/interactions"
+	discordEditTries       = 6
 )
+
+// discordEditRetryDelay is the wait before the edit of the answer is tried again.
+var discordEditRetryDelay = 500 * time.Millisecond
 
 // Discord serves a Discord application's interactions endpoint (POST). Each Commands entry is a
 // slash command, "op master-up" for the subcommand master-up of /op. A command is answered at
@@ -248,6 +252,10 @@ func (d *Discord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"type": responseDeferredChannelMessage,
 		"data": map[string]any{"flags": messageFlagEphemeral},
 	})
+	// The handler's return alone does not send the answer before the command goes on.
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // Wait returns when the commands started so far have finished.
@@ -295,24 +303,38 @@ func (d *Discord) editOriginal(ctx context.Context, in *discordInteraction, msg 
 		api = discordDefaultAPIURL
 	}
 	u := api + "/webhooks/" + url.PathEscape(in.ApplicationID) + "/" + url.PathEscape(in.Token) + "/messages/@original"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, u, bytes.NewReader(body))
-	if err != nil {
-		logger.Error("discord edit message failed", zap.Error(err))
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
 	client := d.Client
 	if client == nil {
 		client = http.DefaultClient
 	}
-	res, err := client.Do(req)
-	if err != nil {
-		logger.Error("discord edit message failed", zap.Error(err))
-		return
-	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		logger.Error("discord edit message failed", zap.String("status", res.Status))
+	// Discord answers 404 until it has taken the deferred answer, which a quick command
+	// can outrun: the edit is tried again for a while.
+	for try := 1; ; try++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPatch, u, bytes.NewReader(body))
+		if err != nil {
+			logger.Error("discord edit message failed", zap.Error(err))
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			logger.Error("discord edit message failed", zap.Error(err))
+			return
+		}
+		res.Body.Close()
+		if res.StatusCode == http.StatusOK {
+			return
+		}
+		if res.StatusCode != http.StatusNotFound || try == discordEditTries {
+			logger.Error("discord edit message failed", zap.String("status", res.Status), zap.Int("try", try))
+			return
+		}
+		select {
+		case <-ctx.Done():
+			logger.Error("discord edit message failed", zap.Error(ctx.Err()))
+			return
+		case <-time.After(discordEditRetryDelay):
+		}
 	}
 }
 
