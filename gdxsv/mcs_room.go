@@ -4,8 +4,6 @@ import (
 	"encoding/hex"
 	"go.uber.org/zap"
 	"sync"
-
-	"gdxsv/gdxsv/proto"
 )
 
 type McsRoom struct {
@@ -42,7 +40,8 @@ func (r *McsRoom) IsClosing() bool {
 	return ret
 }
 
-func (r *McsRoom) SendMessage(peer McsPeer, msg *proto.BattleMessage) {
+// SendData relays the data a peer sent to every other peer of the room.
+func (r *McsRoom) SendData(peer McsPeer, data []byte) {
 	k := peer.Position()
 
 	r.mtx.RLock()
@@ -53,14 +52,13 @@ func (r *McsRoom) SendMessage(peer McsPeer, msg *proto.BattleMessage) {
 
 		other := r.peers[i]
 		if other != nil {
-			other.AddSendMessage(msg)
+			other.AddSendData(data)
 
 			if ce := logger.Check(zap.DebugLevel, ""); ce != nil {
 				logger.Debug("relay",
 					zap.String("from_user", peer.UserID()),
 					zap.String("to_user", other.UserID()),
-					zap.Uint32("seq", msg.GetSeq()),
-					zap.String("data", hex.EncodeToString(msg.GetBody())))
+					zap.String("data", hex.EncodeToString(data)))
 			}
 		}
 	}

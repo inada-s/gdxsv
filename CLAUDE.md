@@ -9,7 +9,7 @@ It replaces the original online service (ended 2004) to enable online multiplaye
 
 ### Components
 - **LBS (Lobby Server)**: Authentication, lobby/room management, matchmaking (TCP:3333, HTTP:3380)
-- **MCS (Match Server)**: Battle relay during gameplay (TCP:3334 + UDP)
+- **MCS (Match Server)**: Battle relay during gameplay (TCP:3334). Flycast battles are P2P (`mcs_region` = `p2p`) and do not use it.
 - **Website**: React+TypeScript frontend deployed to GitHub Pages (gdxsv.net)
 - **Cloud Functions**: `udptest` only (GCP). The LBS itself serves the HTTP API, spawns on-demand MCS VMs and stores replays.
 - **ChatOps**: Discord slash commands served by the LBS (`/op master`, `/op master-up`)
@@ -30,7 +30,7 @@ infra/            # Caddy site, TLS key script, Cloud Functions
 - `gdxsv/lbs_battle.go` - Battle matching logic
 - `gdxsv/lbs_message.go` - Custom binary protocol (12-byte header, Shift-JIS)
 - `gdxsv/mcs.go` - Match Server core
-- `gdxsv/mcs_tcp.go` / `mcs_udp.go` - TCP/UDP battle communication
+- `gdxsv/mcs_tcp.go` - TCP battle communication
 - `gdxsv/db.go` - Database interface
 - `gdxsv/db_sqlite.go` - SQLite implementation (~27KB)
 - `gdxsv/shareddata.go` - Shared state between LBS and MCS

@@ -7,8 +7,6 @@ import (
 	"net"
 	"sync"
 	"time"
-
-	"gdxsv/gdxsv/proto"
 )
 
 type McsTCPServer struct {
@@ -46,13 +44,11 @@ type McsTCPPeer struct {
 	sendMtx sync.Mutex
 	conn    *net.TCPConn
 	room    *McsRoom
-	seq     uint32
 }
 
 func NewTCPPeer(conn *net.TCPConn) *McsTCPPeer {
 	p := &McsTCPPeer{
 		conn: conn,
-		seq:  1,
 	}
 	p.logger = logger.With(
 		zap.String("proto", "tcp"),
@@ -80,10 +76,6 @@ func (u *McsTCPPeer) Serve(mcs *Mcs) {
 		u.room = nil
 	}
 	u.conn.Close()
-}
-
-func (u *McsTCPPeer) AddSendMessage(msg *proto.BattleMessage) {
-	u.AddSendData(msg.GetBody())
 }
 
 func (u *McsTCPPeer) AddSendData(data []byte) {
@@ -155,13 +147,7 @@ func (u *McsTCPPeer) readLoop(mcs *Mcs) {
 				}
 			}
 			if 0 < len(tmp) {
-				msg := proto.GetBattleMessage()
-				msg.Body = tmp
-				msg.UserId = u.UserID()
-				msg.Seq = u.seq
-				u.seq++
-				u.room.SendMessage(u, msg)
-				proto.PutBattleMessage(msg)
+				u.room.SendData(u, tmp)
 			}
 		}
 	}

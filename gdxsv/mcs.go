@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gdxsv/gdxsv/proto"
 	"go.uber.org/zap"
 	"net"
 	"sync"
@@ -27,7 +26,6 @@ type McsPeer interface {
 	SetMcsRoomID(string)
 	McsRoomID() string
 	AddSendData([]byte)
-	AddSendMessage(*proto.BattleMessage)
 	Address() string
 	Close() error
 	GetCloseReason() string
@@ -111,14 +109,9 @@ func NewMcs(delay time.Duration) *Mcs {
 func (mcs *Mcs) ListenAndServe(addr string) {
 	logger.Info("mcs.ListenAndServe", zap.String("addr", addr))
 	tcpSv := NewTCPServer(mcs)
-	udpSv := NewUDPServer(mcs)
 
 	go func(addr string) {
 		logger.Fatal("tcpSv.ListenAndServe", zap.Error(tcpSv.ListenAndServe(addr)))
-	}(addr)
-
-	go func(addr string) {
-		logger.Fatal("udpSv.ListenAndServe", zap.Error(udpSv.ListenAndServe(addr)))
 	}(addr)
 }
 
@@ -252,7 +245,7 @@ func (mcs *Mcs) DialAndSyncWithLbs(lobbyAddr string, battlePublicAddr string, ba
 			sharedData.RemoveStaleData()
 
 			if 15 <= time.Since(status.UpdatedAt).Minutes() && len(status.Users) == 0 {
-				logger.Info("mcs exit", zap.String("mcs-metrics", mcsMetrics.String()))
+				logger.Info("mcs exit")
 				return ErrMcsExit
 			}
 		}
@@ -317,6 +310,6 @@ func (mcs *Mcs) OnMcsRoomClose(room *McsRoom) {
 	mcs.updated = time.Now()
 	delete(mcs.rooms, room.game.BattleCode)
 	mcs.mtx.Unlock()
-	logger.Info("mcs room closed", zap.String("mcs-metrics", mcsMetrics.String()))
+	logger.Info("mcs room closed")
 	sharedData.UpdateMcsGameState(room.game.BattleCode, McsGameStateClosed)
 }

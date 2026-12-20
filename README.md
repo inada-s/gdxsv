@@ -93,8 +93,8 @@ Using only the `lbs` command to act as a standalone lobby and match server. (Thi
 #### Environment variables
 - `GDXSV_LOBBY_PUBLIC_ADDR` : Specifies the TCP address that used when a mcs connects to a lbs.
 - `GDXSV_LOBBY_ADDR` :  Specifies the TCP address that the lbs listens on. Currently only the port number is used.
-- `GDXSV_BATTLE_PUBLIC_ADDR` : Specifies the TCP/UDP address that a client will use to connect with TCP/UDP.
-- `GDXSV_BATTLE_ADDR` : Specifies the TCP/UDP address that the mcs listens on. Currently only the port number is used.
+- `GDXSV_BATTLE_PUBLIC_ADDR` : Specifies the TCP address that a client will use to connect to the mcs.
+- `GDXSV_BATTLE_ADDR` : Specifies the TCP address that the mcs listens on. Currently only the port number is used.
 - `GDXSV_LOBBY_HTTP_ADDR` : The lobby's HTTP API (`/lbs/status`, `/lbs/replay`, `/lbs/replay_upload`, ...). Put a TLS reverse proxy in front of it for the internet (`infra/lbs/gdxsv.caddy`).
 - `GDXSV_GCP_PROJECT_ID` : Specifies the project id of Google Cloud Platform. Required for on-demand GCE servers and CloudProfiler.
 - `GDXSV_GCP_KEY_PATH` : Specifies a GCP Service Account keyfile (default credentials when empty). It needs:
