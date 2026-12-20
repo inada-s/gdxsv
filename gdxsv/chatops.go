@@ -24,6 +24,9 @@ import (
 //
 //	/op master     answers the link of the master data spreadsheet
 //	/op master-up  reads the spreadsheet and replaces the m_ tables (chatops_master.go)
+//
+// The answers are shown to the caller only; a master-up that changed the tables is also
+// posted to the channel.
 
 // SheetReader returns the cells of every sheet of a spreadsheet as text, rows of cells.
 type SheetReader interface {
@@ -151,13 +154,16 @@ var discordEditRetryDelay = 500 * time.Millisecond
 
 // Discord serves a Discord application's interactions endpoint (POST). Each Commands entry is a
 // slash command, "op master-up" for the subcommand master-up of /op. A command is answered at
-// once with a deferred message, runs, and that message is edited to the result. One command
-// runs at a time.
+// once with a deferred message only the caller sees, runs, and that message is edited to the
+// result. One command runs at a time.
 type Discord struct {
 	PublicKey ed25519.PublicKey
 	// Allow holds the user and role ids that may run the commands; nobody when empty.
 	Allow    map[string]bool
 	Commands map[string]func(ctx context.Context) (string, error)
+	// Announce names the commands whose success is also posted to the channel, for everyone
+	// there to see. A failure stays with the caller.
+	Announce map[string]bool
 	// APIURL replaces https://discord.com/api/v10, for tests.
 	APIURL string
 	Client *http.Client
@@ -247,6 +253,10 @@ func (d *Discord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			msg = name + " failed, nothing changed:\n" + err.Error()
 		}
 		d.editOriginal(ctx, &in, msg)
+		if err == nil && d.Announce[name] {
+			// A followup sent before the edit would take the place of the deferred answer.
+			d.announce(ctx, &in, "<@"+in.userID()+"> ran /"+name+": "+msg)
+		}
 	}()
 	writeDiscordJSON(w, map[string]any{
 		"type": responseDeferredChannelMessage,
@@ -293,16 +303,53 @@ func (d *Discord) allowed(in *discordInteraction) bool {
 	return false
 }
 
-func (d *Discord) editOriginal(ctx context.Context, in *discordInteraction, msg string) {
+func discordContent(msg string) string {
 	if r := []rune(msg); len(r) > discordMessageMax {
-		msg = string(r[:discordMessageMax-1]) + "…"
+		return string(r[:discordMessageMax-1]) + "…"
 	}
-	body, _ := json.Marshal(map[string]string{"content": msg})
+	return msg
+}
+
+func (d *Discord) webhookURL(in *discordInteraction) string {
 	api := d.APIURL
 	if api == "" {
 		api = discordDefaultAPIURL
 	}
-	u := api + "/webhooks/" + url.PathEscape(in.ApplicationID) + "/" + url.PathEscape(in.Token) + "/messages/@original"
+	return api + "/webhooks/" + url.PathEscape(in.ApplicationID) + "/" + url.PathEscape(in.Token)
+}
+
+// announce posts msg to the channel of the interaction as a followup everyone there sees.
+// The caller is named without being notified.
+func (d *Discord) announce(ctx context.Context, in *discordInteraction, msg string) {
+	body, _ := json.Marshal(map[string]any{
+		"content":          discordContent(msg),
+		"allowed_mentions": map[string]any{"parse": []string{}},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.webhookURL(in), bytes.NewReader(body))
+	if err != nil {
+		logger.Error("discord announce failed", zap.Error(err))
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := d.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		logger.Error("discord announce failed", zap.Error(err))
+		return
+	}
+	reason, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		logger.Error("discord announce failed", zap.String("status", res.Status), zap.ByteString("body", reason))
+	}
+}
+
+func (d *Discord) editOriginal(ctx context.Context, in *discordInteraction, msg string) {
+	body, _ := json.Marshal(map[string]string{"content": discordContent(msg)})
+	u := d.webhookURL(in) + "/messages/@original"
 	client := d.Client
 	if client == nil {
 		client = http.DefaultClient
@@ -392,5 +439,6 @@ func newDiscord(ctx context.Context, reload func()) (*Discord, error) {
 		PublicKey: ed25519.PublicKey(key),
 		Allow:     allow,
 		Commands:  masterCommands(sheet, &MasterUpdater{Sheet: sheet, Reload: reload}),
+		Announce:  map[string]bool{"op master-up": true},
 	}, nil
 }
