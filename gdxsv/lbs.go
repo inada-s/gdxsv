@@ -826,8 +826,9 @@ func (p *LbsPeer) writeLoop(ctx context.Context, cancel func()) {
 
 				n, err := p.conn.Write(buf[sum:])
 				if err != nil {
+					// The rest of buf is lost and a TLS connection fails every later write: close the peer.
 					p.logger.Info("tcp write error", zap.Error(err))
-					break
+					return
 				}
 
 				sum += n

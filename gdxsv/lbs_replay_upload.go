@@ -20,6 +20,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	pb "google.golang.org/protobuf/proto"
 )
@@ -267,6 +268,7 @@ var errNotReplay = errors.New("not a replay")
 
 // checkReplay fails unless r is a series of protobuf fields starting with battle_code (field 3) = battleCode,
 // the way a BattleLogFile is written; older clients write gdxsv_version_deprecated (field 2) before it.
+// A later battle_code must be the same: a parser keeps the last one.
 // Each game patch (field 7) must have the disk and codes of one of patches.
 func checkReplay(r io.Reader, battleCode string, patches []*MPatch) error {
 	pr := bufio.NewReader(r)
@@ -280,8 +282,9 @@ func checkReplay(r io.Reader, battleCode string, patches []*MPatch) error {
 			return fmt.Errorf("field %d tag: %w", i, err)
 		}
 		field, wire := tag>>3, tag&7
-		isCode := !seenCode && field == 3 && wire == 2
-		if field == 0 || !seenCode && !isCode && (i != 0 || field != 2 || wire != 2) {
+		isCode := field == 3 && wire == 2
+		// flycast's parser keeps only the low 32 bits of a tag: a wider one would be another field there.
+		if field == 0 || field > uint64(protowire.MaxValidNumber) || !seenCode && !isCode && (i != 0 || field != 2 || wire != 2) {
 			return errNotReplay
 		}
 		switch wire {
