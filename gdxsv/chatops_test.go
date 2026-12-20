@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -45,11 +46,37 @@ func (f *fakeSheets) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type fakeDiscordAPI struct {
 	edits chan string
+	// notFound is the number of edits still answered 404, as Discord does before it has
+	// taken the deferred answer.
+	notFound atomic.Int32
+
+	mu sync.Mutex
+	// posts are the followup messages, as sent.
+	posts []string
+}
+
+func (f *fakeDiscordAPI) takePosts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	posts := f.posts
+	f.posts = nil
+	return posts
 }
 
 func (f *fakeDiscordAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/webhooks/app-id/itoken" {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.posts = append(f.posts, string(b))
+		f.mu.Unlock()
+		return
+	}
 	if r.Method != http.MethodPatch || r.URL.Path != "/webhooks/app-id/itoken/messages/@original" {
 		http.NotFound(w, r)
+		return
+	}
+	if f.notFound.Add(-1) >= 0 {
+		http.Error(w, `{"message": "Unknown Webhook", "code": 10015}`, http.StatusNotFound)
 		return
 	}
 	var m struct{ Content string }
@@ -64,6 +91,7 @@ type chatopsRig struct {
 	sheets  *fakeSheets
 	edits   chan string
 	d       *Discord
+	dapi    *fakeDiscordAPI
 	reloads int
 }
 
@@ -82,12 +110,16 @@ func newChatopsRig(t *testing.T) *chatopsRig {
 	dapi := &fakeDiscordAPI{edits: make(chan string, 4)}
 	ds := httptest.NewServer(dapi)
 	t.Cleanup(ds.Close)
-	r := &chatopsRig{t: t, key: key, sheets: sheets, edits: dapi.edits}
+	r := &chatopsRig{t: t, key: key, sheets: sheets, edits: dapi.edits, dapi: dapi}
+	savedDelay := discordEditRetryDelay
+	discordEditRetryDelay = time.Millisecond
+	t.Cleanup(func() { discordEditRetryDelay = savedDelay })
 	sheet := &Spreadsheet{ID: "sheet-id", BaseURL: ss.URL}
 	r.d = &Discord{
 		PublicKey: pub,
 		Allow:     map[string]bool{"ops-role": true, "ops-user": true},
 		Commands:  masterCommands(sheet, &MasterUpdater{Sheet: sheet, Reload: func() { r.reloads++ }}),
+		Announce:  map[string]bool{"op master-up": true},
 		APIURL:    ds.URL,
 	}
 	r.api = httptest.NewServer(r.d)
@@ -231,6 +263,24 @@ func TestDiscord_Interaction(t *testing.T) {
 
 	assertEq(t, "https://docs.google.com/spreadsheets/d/sheet-id", r.runCommand("op master", "ops-user"))
 	assertEq(t, "https://docs.google.com/spreadsheets/d/sheet-id", r.runCommand("op master", "someone", "x", "ops-role"))
+	// Only a master-up that changed the tables is posted to the channel.
+	assertEq(t, 0, len(r.dapi.takePosts()))
+}
+
+// A quick command's edit can reach Discord before the deferred answer has: it is tried again.
+func TestDiscord_EditBeforeAnswer(t *testing.T) {
+	r := newChatopsRig(t)
+	r.dapi.notFound.Store(discordEditTries - 1)
+	assertEq(t, "https://docs.google.com/spreadsheets/d/sheet-id", r.runCommand("op master", "ops-user"))
+
+	// Discord never takes it: the command gives up and the next one runs.
+	r.dapi.notFound.Store(discordEditTries)
+	code, _ := r.postAt(discordCommand("op master", "ops-user"), true, time.Now())
+	assertEq(t, http.StatusOK, code)
+	r.d.Wait()
+	assertEq(t, 0, len(r.edits))
+	r.dapi.notFound.Store(0)
+	assertEq(t, "https://docs.google.com/spreadsheets/d/sheet-id", r.runCommand("op master", "ops-user"))
 }
 
 func TestMasterUp(t *testing.T) {
@@ -249,6 +299,8 @@ func TestMasterUp(t *testing.T) {
 	)
 	assertEq(t, "master data updated: m_string 1 rows, m_ban 2 rows, m_server_setting 1 rows, m_rule 1 rows, m_patch 1 rows, m_lobby_setting 2 rows", msg)
 	assertEq(t, 1, r.reloads)
+	// The update is posted to the channel: no ephemeral flag, the caller named but not notified.
+	assertEq(t, []string{`{"allowed_mentions":{"parse":[]},"content":"\u003c@ops-user\u003e ran /op master-up: ` + msg + `"}`}, r.dapi.takePosts())
 
 	s, err := getDB().GetString("remind")
 	must(t, err)
@@ -301,6 +353,8 @@ func TestMasterUp(t *testing.T) {
 		t.Errorf("m_patch changed: %v", err)
 	}
 	assertEq(t, 2, r.reloads)
+	// One post for the m_ban update, none for the failures.
+	assertEq(t, 1, len(r.dapi.takePosts()))
 
 	// An empty table empties the database's.
 	msg = r.masterUp([][]string{{"@m_lobby_setting"}, testLobbyHeader}, [][]string{{"@m_ban"}, {"key", "until"}})
@@ -400,6 +454,8 @@ func TestMasterUp_Invalid(t *testing.T) {
 	must(t, err)
 	assertEq(t, "v1.2.3", v)
 	assertEq(t, 1, r.reloads)
+	// Only the first, valid update was posted to the channel.
+	assertEq(t, 1, len(r.dapi.takePosts()))
 }
 
 func TestSpreadsheet_Error(t *testing.T) {

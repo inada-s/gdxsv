@@ -110,7 +110,7 @@ Using only the `lbs` command to act as a standalone lobby and match server. (Thi
 #### Discord commands
 The lbs answers two slash commands, to the allowed users only, in messages only the caller sees:
 - `/op master` : the link of the master data spreadsheet.
-- `/op master-up` : reads the spreadsheet and replaces the `m_` tables with it, then the lobbies reload their settings. Every table is checked first; when anything is wrong, the problems are listed and nothing is changed.
+- `/op master-up` : reads the spreadsheet and replaces the `m_` tables with it, then the lobbies reload their settings. Every table is checked first; when anything is wrong, the problems are listed and nothing is changed. An update that went through is also posted to the channel the command was typed in, for the others there to see.
 
 In the spreadsheet, a table starts at a cell `@<table name>` (`@m_lobby_setting`, `@m_rule`, `@m_patch`, `@m_string`, `@m_ban`, `@m_server_setting`). The row below is the header, the column names of the database table; the rows below it are the data, up to the first empty row. A header that starts with `#` is a note column. A table that is not in the spreadsheet is left as it is.
 
