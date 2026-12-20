@@ -64,7 +64,7 @@ func (u *MasterUpdater) Update(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	m, err := parseMaster(getDB(), tables)
+	m, notes, err := parseMaster(getDB(), tables)
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +80,8 @@ func (u *MasterUpdater) Update(ctx context.Context) (string, error) {
 			parts = append(parts, fmt.Sprintf("%s %d rows", name, n))
 		}
 	}
-	return "master data updated: " + strings.Join(parts, ", "), nil
+	// The first line is what the channel is told; the notes are for the caller.
+	return strings.Join(append([]string{"master data updated: " + strings.Join(parts, ", ")}, notes...), "\n"), nil
 }
 
 // rows is the number of rows of a table, -1 when the spreadsheet does not have it.
@@ -164,18 +165,19 @@ func parseTables(sheets [][][]string) (map[string][][]string, error) {
 }
 
 // parseMaster checks every table and the names one table uses of another, and returns the
-// tables, or all the problems found.
-func parseMaster(d DB, tables map[string][][]string) (*Master, error) {
+// tables with notes on what is accepted but looks wrong, or all the problems found.
+func parseMaster(d DB, tables map[string][][]string) (*Master, []string, error) {
 	for name := range tables {
 		if !slices.Contains(masterTables, name) {
-			return nil, fmt.Errorf("unknown table @%s", name)
+			return nil, nil, fmt.Errorf("unknown table @%s", name)
 		}
 	}
 	if len(tables) == 0 {
-		return nil, fmt.Errorf("no table: a table starts at a cell like @%s", lobbySettingTable)
+		return nil, nil, fmt.Errorf("no table: a table starts at a cell like @%s", lobbySettingTable)
 	}
 
 	m := &Master{}
+	var notes []string
 	var errs []error
 	parse := func(name string, f func(table [][]string) error) {
 		table, ok := tables[name]
@@ -191,7 +193,11 @@ func parseMaster(d DB, tables map[string][][]string) (*Master, error) {
 		return err
 	})
 	parse(banTable, func(t [][]string) (err error) {
-		m.Bans, err = parseBans(d, t)
+		var noUser []string
+		m.Bans, noUser, err = parseBans(d, t)
+		if len(noUser) > 0 {
+			notes = append(notes, fmt.Sprintf("%s: %d keys are no user (no effect): %s", banTable, len(noUser), strings.Join(noUser, ", ")))
+		}
 		return err
 	})
 	parse(serverSettingTable, func(t [][]string) (err error) {
@@ -211,12 +217,12 @@ func parseMaster(d DB, tables map[string][][]string) (*Master, error) {
 		return err
 	})
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, nil, errors.Join(errs...)
 	}
 	if err := checkLobbyReferences(d, m); err != nil {
-		return nil, fmt.Errorf("%s:\n%w", lobbySettingTable, err)
+		return nil, nil, fmt.Errorf("%s:\n%w", lobbySettingTable, err)
 	}
-	return m, nil
+	return m, notes, nil
 }
 
 // checkLobbyReferences checks that each lobby's rule_id, patch_names and reminder name a row of
@@ -470,19 +476,22 @@ func parseSheetTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("bad time %q", s)
 }
 
-// parseBans checks the m_ban table: key (a user id, which must exist) and until are required,
-// created is optional.
-func parseBans(d DB, table [][]string) ([]*MBan, error) {
+// parseBans checks the m_ban table: key (a user id) and until are required, created is
+// optional. A key that is no user bans nobody: the sheet keeps past bans under such keys
+// (XXXXXX_1st), so they are accepted and returned as noUser, where a mistyped id shows too.
+func parseBans(d DB, table [][]string) (bans []*MBan, noUser []string, err error) {
 	col, err := columns(table, []string{"key", "until"}, []string{"created"})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	bans := []*MBan{}
+	bans = []*MBan{}
 	seen := duplicates{}
 	err = eachRow(table, col, func(r *sheetRow) {
 		b := &MBan{Key: r.cell("key")}
-		if _, err := d.GetUser(b.Key); err == sql.ErrNoRows {
-			r.errorf("key %q is no user", b.Key)
+		if b.Key == "" {
+			r.errorf("no key")
+		} else if _, err := d.GetUser(b.Key); err == sql.ErrNoRows {
+			noUser = append(noUser, b.Key)
 		} else if err != nil {
 			r.errorf("key %q: %v", b.Key, err)
 		}
@@ -499,9 +508,9 @@ func parseBans(d DB, table [][]string) ([]*MBan, error) {
 		bans = append(bans, b)
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return bans, nil
+	return bans, noUser, nil
 }
 
 // ruleColumns are the number columns of m_rule with the largest value the game's rule holds.

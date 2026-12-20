@@ -162,7 +162,7 @@ type Discord struct {
 	Allow    map[string]bool
 	Commands map[string]func(ctx context.Context) (string, error)
 	// Announce names the commands whose success is also posted to the channel, for everyone
-	// there to see. A failure stays with the caller.
+	// there to see: the first line of the result. A failure stays with the caller.
 	Announce map[string]bool
 	// APIURL replaces https://discord.com/api/v10, for tests.
 	APIURL string
@@ -255,7 +255,8 @@ func (d *Discord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.editOriginal(ctx, &in, msg)
 		if err == nil && d.Announce[name] {
 			// A followup sent before the edit would take the place of the deferred answer.
-			d.announce(ctx, &in, "<@"+in.userID()+"> ran /"+name+": "+msg)
+			first, _, _ := strings.Cut(msg, "\n")
+			d.announce(ctx, &in, "<@"+in.userID()+"> ran /"+name+": "+first)
 		}
 	}()
 	writeDiscordJSON(w, map[string]any{

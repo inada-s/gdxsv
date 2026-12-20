@@ -289,7 +289,8 @@ func TestMasterUp(t *testing.T) {
 
 	msg := r.masterUp(
 		[][]string{{"@m_string"}, {"key", "value"}, {"remind", "line 1\nline 2"}},
-		[][]string{{"@m_ban"}, {"key", "#why", "until"}, {active.UserID, "cheat", "2099/12/31 23:59:59"}, {expired.UserID, "", "2000-01-01"}},
+		[][]string{{"@m_ban"}, {"key", "#why", "until"}, {active.UserID, "cheat", "2099/12/31 23:59:59"}, {expired.UserID, "", "2000-01-01"},
+			{active.UserID + "_1st", "a past ban", "2020-01-01"}, {"NOSUCH", "", "2099-01-01"}},
 		[][]string{{"@m_server_setting"}, {"key", "value"}, {"min_flycast_version", "gdxsv-1.11.3"}},
 		[][]string{{"@m_rule"}, testRuleHeader, testRuleRow},
 		[][]string{{"@m_patch"}, {"platform", "disk", "name", "write_once", "codes"}, {"emu-x86/64", "dc2", "ac", "TRUE", testPatchCodes}},
@@ -297,10 +298,13 @@ func TestMasterUp(t *testing.T) {
 			{"emu-x86/64", "dc2", "2", "Lobby 2", "p2p", "hello", "remind", "free", "1", "2", "80", "asia-northeast1", " ac , ", "60", "v1.11.0"},
 			{"console", "ps2", "22", "Lobby 22"}},
 	)
-	assertEq(t, "master data updated: m_string 1 rows, m_ban 2 rows, m_server_setting 1 rows, m_rule 1 rows, m_patch 1 rows, m_lobby_setting 2 rows", msg)
+	// A ban key that is no user is accepted and noted to the caller.
+	updated := "master data updated: m_string 1 rows, m_ban 4 rows, m_server_setting 1 rows, m_rule 1 rows, m_patch 1 rows, m_lobby_setting 2 rows"
+	assertEq(t, updated+"\nm_ban: 2 keys are no user (no effect): "+active.UserID+"_1st, NOSUCH", msg)
 	assertEq(t, 1, r.reloads)
-	// The update is posted to the channel: no ephemeral flag, the caller named but not notified.
-	assertEq(t, []string{`{"allowed_mentions":{"parse":[]},"content":"\u003c@ops-user\u003e ran /op master-up: ` + msg + `"}`}, r.dapi.takePosts())
+	// The update is posted to the channel, without the notes: no ephemeral flag, the caller
+	// named but not notified.
+	assertEq(t, []string{`{"allowed_mentions":{"parse":[]},"content":"\u003c@ops-user\u003e ran /op master-up: ` + updated + `"}`}, r.dapi.takePosts())
 
 	s, err := getDB().GetString("remind")
 	must(t, err)
@@ -407,8 +411,8 @@ func TestMasterUp_Invalid(t *testing.T) {
 		"column twice":    {[][][]string{{{"@m_string"}, {"key", "value", "key"}}}, []string{"column key appears twice"}},
 		"string keys":     {[][][]string{{{"@m_string"}, {"key", "value"}, {"a", "1"}, {"", "2"}, {"a", "3"}}}, []string{"row 2: no key", `row 3: key "a" is also on row 1`}},
 		"setting version": {[][][]string{{{"@m_server_setting"}, {"key", "value"}, {"min_flycast_version", "1.2"}}}, []string{`row 1: min_flycast_version "1.2" is not a version`}},
-		"ban": {[][][]string{{{"@m_ban"}, {"key", "until", "created"}, {"NOSUCH", "2099-01-01", ""}, {user.UserID, "tomorrow", "x"}, {user.UserID, "2099-01-01", ""}}},
-			[]string{`row 1: key "NOSUCH" is no user`, `row 2: until "tomorrow" is not a time`, `row 2: created "x" is not a time`,
+		"ban": {[][][]string{{{"@m_ban"}, {"key", "until", "created"}, {"", "2099-01-01", "2020-01-01"}, {user.UserID, "tomorrow", "x"}, {user.UserID, "2099-01-01", ""}}},
+			[]string{`row 1: no key`, `row 2: until "tomorrow" is not a time`, `row 2: created "x" is not a time`,
 				`row 3: key "` + user.UserID + `" is also on row 2`}},
 		"rule range":      {[][][]string{rule("timer", "256")}, []string{`row 1: timer "256" is not a number 0-255`}},
 		"rule vital":      {[][][]string{rule("renpo_vital", "65536")}, []string{`row 1: renpo_vital "65536" is not a number 0-65535`}},
