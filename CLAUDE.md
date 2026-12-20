@@ -11,7 +11,7 @@ It replaces the original online service (ended 2004) to enable online multiplaye
 - **LBS (Lobby Server)**: Authentication, lobby/room management, matchmaking (TCP:3333, HTTP:3380)
 - **MCS (Match Server)**: Battle relay during gameplay (TCP:3334 + UDP)
 - **Website**: React+TypeScript frontend deployed to GitHub Pages (gdxsv.net)
-- **Cloud Functions**: On-demand MCS spawning, API, replay upload (GCP)
+- **Cloud Functions**: `udptest` only (GCP). The LBS itself serves the HTTP API, spawns on-demand MCS VMs and stores replays.
 - **ChatOps**: Discord slash commands served by the LBS (`/op master`, `/op master-up`)
 
 ### Key Directories
@@ -19,7 +19,7 @@ It replaces the original online service (ended 2004) to enable online multiplaye
 gdxsv/           # Main Go server (LBS + MCS)
 gdxsv/proto/     # Protocol Buffer definitions and generated code
 website/          # React frontend (TypeScript)
-infra/            # Deployment scripts, Cloud Functions, systemd services
+infra/            # Caddy site, TLS key script, Cloud Functions
 ```
 
 ### Key Source Files
@@ -115,7 +115,7 @@ See `.golangci.yml`.
 - GitHub Actions on push/PR to master
 - Go tests with race detector on ubuntu-22.04
 - golangci-lint check
-- CodeQL analysis (Go, JavaScript, Python)
+- CodeQL analysis (Go, JavaScript)
 - Coverage uploaded to Codecov
 
 ## Workflow Rules
