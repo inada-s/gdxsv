@@ -9,12 +9,12 @@ import (
 	"gdxsv/gdxsv/proto"
 )
 
-// fakeMcsPeer is an in-process McsPeer that records relayed messages.
+// fakeMcsPeer is an in-process McsPeer that records relayed data.
 type fakeMcsPeer struct {
 	BaseMcsPeer
 
 	mtx  sync.Mutex
-	recv []*proto.BattleMessage
+	recv [][]byte
 }
 
 func newFakeMcsPeer(userID, sessionID string) *fakeMcsPeer {
@@ -25,18 +25,16 @@ func newFakeMcsPeer(userID, sessionID string) *fakeMcsPeer {
 	return p
 }
 
-func (p *fakeMcsPeer) AddSendData([]byte) {}
-
-func (p *fakeMcsPeer) AddSendMessage(msg *proto.BattleMessage) {
+func (p *fakeMcsPeer) AddSendData(data []byte) {
 	p.mtx.Lock()
-	p.recv = append(p.recv, msg)
+	p.recv = append(p.recv, data)
 	p.mtx.Unlock()
 }
 
-func (p *fakeMcsPeer) received() []*proto.BattleMessage {
+func (p *fakeMcsPeer) received() [][]byte {
 	p.mtx.Lock()
 	defer p.mtx.Unlock()
-	return append([]*proto.BattleMessage(nil), p.recv...)
+	return append([][]byte(nil), p.recv...)
 }
 
 func (p *fakeMcsPeer) Address() string { return "fake:" + p.userID }
@@ -98,10 +96,6 @@ func waitRoomClosed(t *testing.T, mcs *Mcs) {
 	waitFor(t, 3*time.Second, func() bool { return mcsRoomCount(mcs) == 0 })
 }
 
-func battleMsg(seq uint32, body string) *proto.BattleMessage {
-	return &proto.BattleMessage{Seq: seq, UserId: "x", Body: []byte(body)}
-}
-
 func TestMcsRoom_JoinAssignsPositions(t *testing.T) {
 	_, room, peers := newTestMcsRoom(t, "ROOMJOIN", 4)
 
@@ -116,8 +110,7 @@ func TestMcsRoom_JoinAssignsPositions(t *testing.T) {
 func TestMcsRoom_SendMessageFansOutExceptSender(t *testing.T) {
 	_, room, peers := newTestMcsRoom(t, "ROOMSEND", 4)
 
-	msg := battleMsg(1, "hello")
-	room.SendMessage(peers[1], msg)
+	room.SendData(peers[1], []byte("hello"))
 
 	for i, p := range peers {
 		got := p.received()
@@ -126,14 +119,13 @@ func TestMcsRoom_SendMessageFansOutExceptSender(t *testing.T) {
 			continue
 		}
 		assertEq(t, 1, len(got))
-		assertEq(t, true, got[0] == msg)
+		assertEq(t, "hello", string(got[0]))
 	}
 
 	// after peer 2 leaves, it must no longer receive anything
 	room.Leave(peers[2])
 	assertEq(t, true, room.IsClosing())
-	msg2 := battleMsg(2, "second")
-	room.SendMessage(peers[0], msg2)
+	room.SendData(peers[0], []byte("second"))
 	assertEq(t, 1, len(peers[2].received()))
 	assertEq(t, 1, len(peers[1].received()))
 	assertEq(t, 2, len(peers[3].received()))
@@ -147,7 +139,7 @@ func TestMcsRoom_SendMessageAfterFinalizeDoesNotPanic(t *testing.T) {
 	waitRoomClosed(t, mcs)
 
 	// A peer still draining after the room closed relays into a dead room.
-	room.SendMessage(peers[0], battleMsg(1, "late"))
+	room.SendData(peers[0], []byte("late"))
 	assertEq(t, 0, len(peers[1].received()))
 	assertEq(t, 0, room.PeerCount())
 }
@@ -159,13 +151,13 @@ func TestMcsRoom_ConcurrentRelayDuringFinalize(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for seq := uint32(0); ; seq++ {
+		for {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			room.SendMessage(peers[0], battleMsg(seq, "spam"))
+			room.SendData(peers[0], []byte("spam"))
 		}
 	}()
 
@@ -193,7 +185,7 @@ func TestMcsRoom_LeaveOfUnjoinedPeerDoesNotEvictSlotZero(t *testing.T) {
 	room.mtx.RUnlock()
 
 	// peer 0 still receives relayed traffic
-	room.SendMessage(peers[1], battleMsg(1, "still-here"))
+	room.SendData(peers[1], []byte("still-here"))
 	assertEq(t, 1, len(peers[0].received()))
 }
 

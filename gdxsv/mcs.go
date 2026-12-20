@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gdxsv/gdxsv/proto"
 	"go.uber.org/zap"
 	"net"
 	"sync"
@@ -27,7 +26,6 @@ type McsPeer interface {
 	SetMcsRoomID(string)
 	McsRoomID() string
 	AddSendData([]byte)
-	AddSendMessage(*proto.BattleMessage)
 	Address() string
 	Close() error
 	GetCloseReason() string
