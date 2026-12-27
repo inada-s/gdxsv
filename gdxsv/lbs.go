@@ -294,8 +294,21 @@ type eventFunc struct {
 	c chan<- interface{}
 }
 
+// A battle return can log in before the previous connection times out.
+// Retire its room and lobby membership while it still owns the user ID.
+func (lbs *Lbs) registerUserPeer(p *LbsPeer) {
+	if old := lbs.FindPeer(p.UserID); old != nil && old != p {
+		lbs.cleanPeer(old)
+	}
+	lbs.userPeers[p.UserID] = p
+}
+
 func (lbs *Lbs) cleanPeer(p *LbsPeer) {
-	if p.UserID != "" {
+	// Closing a superseded connection also queues an eventPeerLeave.
+	if p.cleaned {
+		return
+	}
+	if p.UserID != "" && lbs.FindPeer(p.UserID) == p {
 		if p.Room != nil {
 			p.Room.Exit(p.UserID)
 			lbs.BroadcastRoomState(p.Room)

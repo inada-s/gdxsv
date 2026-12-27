@@ -541,7 +541,7 @@ var _ = register(lbsUserRegist, func(p *LbsPeer, m *LbsMessage) {
 	}
 
 	p.DBUser = *u
-	p.app.userPeers[p.UserID] = p
+	p.app.registerUserPeer(p)
 	p.logger = p.logger.With(zap.String("user_id", p.UserID), zap.String("handle_name", p.Name))
 	p.SendMessage(NewServerAnswer(m).Writer().WriteString(userID).Msg())
 })
@@ -584,7 +584,7 @@ var _ = register(lbsUserDecide, func(p *LbsPeer, m *LbsMessage) {
 	}
 
 	p.DBUser = *u
-	p.app.userPeers[p.UserID] = p
+	p.app.registerUserPeer(p)
 	p.logger = p.logger.With(zap.String("user_id", p.UserID), zap.String("handle_name", p.Name))
 	p.logger.Info("LoginUser", zap.Any("platform_info", p.PlatformInfo))
 	p.SendMessage(NewServerAnswer(m).Writer().WriteString(p.UserID).Msg())

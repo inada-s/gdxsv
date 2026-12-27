@@ -97,8 +97,14 @@ func loginFlowNewUser(t *testing.T, cli *TestLbsClient, loginKey []byte) string 
 		t.Fatalf("invalid user id length: %q", userID)
 	}
 
+	finishLogin(t, cli, userID)
+	return userID
+}
+
+func finishLogin(t *testing.T, cli *TestLbsClient, userID string) {
+	t.Helper()
 	cli.MustWriteMessage(NewClientQuestion(lbsUserDecide).Writer().WriteString(userID).Msg())
-	msg = cli.MustReadMessage()
+	msg := cli.MustReadMessage()
 	AssertMsg(t, &LbsMessage{Command: lbsUserDecide}, msg)
 	if msg.Reader().ReadString() != userID {
 		t.Fatal("unexpected user id in decide answer")
@@ -116,7 +122,6 @@ func loginFlowNewUser(t *testing.T, cli *TestLbsClient, loginKey []byte) string 
 	// Login OK.
 	msg = cli.MustReadMessageSkipNoticeUntil(lbsLoginOk)
 	AssertMsg(t, &LbsMessage{Command: lbsLoginOk}, msg)
-	return userID
 }
 
 // TestLbs_TCPLoginIntegration is a process-level integration test: it starts the
